@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "medalert-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "medalert", "database_id": "REPLACE_AFTER_wrangler_d1_create", "migrations_dir": "migrations" }
+  ],
+  // Secrets, set with `wrangler secret put`: DATA_KEY, OTP_KEY, and optionally
+  // RESEND_API_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, EXPO_ACCESS_TOKEN.
+  "vars": {
+    "ENVIRONMENT": "production",
+    "PUBLIC_API_URL": "https://REPLACE.workers.dev",
+    "ALLOWED_ORIGINS": "",
+    "ADMIN_EMAILS": "",
+    "EMAIL_FROM": "",
+    "TWILIO_FROM": ""
+  }
+}

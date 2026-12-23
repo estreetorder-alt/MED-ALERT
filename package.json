@@ -1,0 +1,21 @@
+{
+  "name": "med-alert",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "npm test -w @medalert/shared && npm test -w @medalert/api",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "api": "npm run dev -w @medalert/api",
+    "web": "npm run dev -w @medalert/web",
+    "admin": "npm run dev -w @medalert/admin",
+    "mobile": "npm start -w @medalert/mobile"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

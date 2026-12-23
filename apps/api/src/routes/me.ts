@@ -1,0 +1,148 @@
+import type { Contact, Home, MedicalProfile, User } from '@medalert/shared';
+import { body, requireUser, router } from '../app';
+import { open, seal } from '../crypto';
+import { all, bit, DAY, fail, first, q, setClause, uid, type Env } from '../env';
+import { CHECKIN_SELECT, checkinDto, nextDoseAt, sosDto } from '../engine';
+import { nextOccurrence } from '@medalert/shared';
+import { channelsAvailable } from '../notify';
+import * as S from '../schemas';
+import { doseDto, medicationDto, type MedicationDetails } from './medications';
+import { measurementDto } from './devices';
+
+export const userDto = (u: any): User => ({
+  id: u.id, email: u.email, phone: u.phone, username: u.username, name: u.name, timeZone: u.time_zone, role: u.role,
+  pushEnabled: !!u.push_enabled, emailEnabled: !!u.email_enabled, shareLocationInSos: !!u.share_location_in_sos, showMedicationNames: !!u.show_medication_names,
+});
+const contactDto = (c: any): Contact => ({
+  id: c.id, name: c.name, relationship: c.relationship, phone: c.phone, email: c.email, priority: c.priority,
+  notifySos: !!c.notify_sos, notifyCheckins: !!c.notify_checkins, shareLocation: !!c.share_location, shareMedical: !!c.share_medical,
+});
+const EMPTY_PROFILE: MedicalProfile = { fullName: '', dateOfBirth: '', bloodGroup: '', allergies: '', conditions: '', doctorName: '', doctorPhone: '', emergencyInstructions: '' };
+export async function loadProfile(env: Env, userId: string): Promise<MedicalProfile> {
+  const row = await first(env, 'SELECT data_enc FROM medical_profiles WHERE user_id = ?', userId);
+  return row ? open(env, userId, row.data_enc) : EMPTY_PROFILE;
+}
+
+export const me = router()
+  .use(requireUser)
+  .get('/', (c) => c.json(userDto(c.get('user'))))
+  .patch('/', async (c) => {
+    const p = await body(c, S.profile);
+    const user = c.get('user');
+    const now = Date.now();
+    if (p.username && await first(c.env, 'SELECT 1 FROM users WHERE username = ? AND id <> ?', p.username, user.id)) fail(409, 'username_taken', 'That username is taken.');
+    const set = setClause({
+      name: p.name, username: p.username, time_zone: p.timeZone, push_enabled: p.pushEnabled, email_enabled: p.emailEnabled,
+      share_location_in_sos: p.shareLocationInSos, show_medication_names: p.showMedicationNames,
+    });
+    const work = [q(c.env, `UPDATE users SET ${set.sql} WHERE id = ?`, ...set.params, user.id)];
+    if (p.timeZone && p.timeZone !== user.time_zone) {
+      const tz = p.timeZone;
+      for (const s of await all(c.env, 'SELECT * FROM checkin_schedules WHERE user_id = ?', user.id)) {
+        work.push(q(c.env, 'UPDATE checkin_schedules SET time_zone = ?, next_run_at = ? WHERE id = ?', tz, s.active ? nextOccurrence(s.time, s.days, tz, now) : null, s.id));
+      }
+      for (const t of await all(c.env, 'SELECT t.time, m.* FROM medication_times t JOIN medications m ON m.id = t.medication_id WHERE t.user_id = ?', user.id)) {
+        work.push(q(c.env, 'UPDATE medication_times SET next_run_at = ? WHERE medication_id = ? AND time = ?', t.active ? nextDoseAt({ ...t, time_zone: tz }, t.time, now) : null, t.id, t.time));
+      }
+      work.push(q(c.env, 'UPDATE medications SET time_zone = ? WHERE user_id = ?', tz, user.id));
+    }
+    await c.env.DB.batch(work);
+    return c.json(userDto(await first(c.env, 'SELECT * FROM users WHERE id = ?', user.id)));
+  })
+  .delete('/', async (c) => {
+    if (c.req.query('confirm') !== 'DELETE') fail(400, 'confirm', 'Type DELETE to confirm.');
+    // Every table that holds personal data cascades from users.
+    await q(c.env, 'DELETE FROM users WHERE id = ?', c.get('user').id).run();
+    return c.json({ ok: true });
+  })
+
+  .get('/home', async (c) => {
+    const user = c.get('user');
+    const now = Date.now();
+    const id = user.id;
+    const [next, open_, last, doses, nextDose, sos, contacts, devices, activity, phones] = (await c.env.DB.batch([
+      q(c.env, 'SELECT id, label, next_run_at FROM checkin_schedules WHERE user_id = ? AND next_run_at IS NOT NULL ORDER BY next_run_at LIMIT 1', id),
+      q(c.env, `${CHECKIN_SELECT} WHERE c.user_id = ? AND c.status IN ('pending','missed') AND c.scheduled_for > ? ORDER BY c.scheduled_for`, id, now - DAY),
+      q(c.env, `SELECT MAX(resolved_at) AS at FROM checkins WHERE user_id = ? AND status IN ('confirmed','confirmed_late')`, id),
+      q(c.env, `SELECT * FROM doses WHERE user_id = ? AND status = 'pending' ORDER BY scheduled_for`, id),
+      q(c.env, 'SELECT t.next_run_at, m.details_enc FROM medication_times t JOIN medications m ON m.id = t.medication_id WHERE t.user_id = ? AND t.next_run_at IS NOT NULL ORDER BY t.next_run_at LIMIT 1', id),
+      q(c.env, 'SELECT * FROM sos_events WHERE user_id = ? AND ended_at IS NULL', id),
+      q(c.env, 'SELECT phone, email FROM contacts WHERE user_id = ? AND notify_sos = 1', id),
+      q(c.env, 'SELECT COUNT(*) AS total, SUM(connected = 1) AS connected FROM health_devices WHERE user_id = ?', id),
+      q(c.env, 'SELECT id, type, occurred_at AS at, detail FROM events WHERE user_id = ? ORDER BY received_at DESC LIMIT 6', id),
+      q(c.env, `SELECT notifications_allowed FROM login_devices WHERE id = ? AND platform <> 'web'`, c.get('deviceId')),
+    ])).map((r) => r.results as any[]) as [any[], any[], any[], any[], any[], any[], any[], any[], any[], any[]];
+    const can = channelsAvailable(c.env);
+    const reachable = contacts.filter((x) => (x.phone && can.sms) || (x.email && can.email)).length;
+    const notices: string[] = [];
+    if (!contacts.length) notices.push('Add an emergency contact so someone is told if you need help.');
+    else if (!reachable) notices.push('We cannot message your emergency contacts yet. In an emergency, call 911.');
+    if (phones[0]?.notifications_allowed === 0) notices.push('Notifications are off on this phone. Turn them on to get reminders.');
+    return c.json<Home>({
+      user: userDto(user), now,
+      nextCheckin: next[0] ? { scheduleId: next[0].id, label: next[0].label, at: next[0].next_run_at } : null,
+      openCheckins: open_.map(checkinDto), lastConfirmedAt: last[0]?.at ?? null,
+      dueDoses: await Promise.all(doses.map((d) => doseDto(c.env, d))),
+      nextDose: nextDose[0] ? { name: (await open<MedicationDetails>(c.env, id, nextDose[0].details_enc)).name, at: nextDose[0].next_run_at } : null,
+      activeSos: sos[0] ? await sosDto(c.env, sos[0], now) : null,
+      sosContacts: contacts.length, reachableSosContacts: reachable,
+      devices: { total: devices[0].total, connected: devices[0].connected ?? 0 }, activity, notices,
+    });
+  })
+
+  .get('/contacts', async (c) => c.json((await all(c.env, 'SELECT * FROM contacts WHERE user_id = ? ORDER BY priority', c.get('user').id)).map(contactDto)))
+  .post('/contacts', async (c) => {
+    const k = await body(c, S.contact);
+    const uidv = c.get('user').id;
+    const count = (await first(c.env, 'SELECT COUNT(*) AS n, MAX(priority) AS p FROM contacts WHERE user_id = ?', uidv))!;
+    if (count.n >= 10) fail(400, 'too_many', 'You can have up to 10 emergency contacts.');
+    const id = uid();
+    await q(c.env, `INSERT INTO contacts (id, user_id, name, relationship, phone, email, priority, notify_sos, notify_checkins, share_location, share_medical, created_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      id, uidv, k.name, k.relationship, k.phone, k.email, (count.p ?? 0) + 1, bit(k.notifySos), bit(k.notifyCheckins), bit(k.shareLocation), bit(k.shareMedical), Date.now()).run();
+    return c.json(contactDto(await first(c.env, 'SELECT * FROM contacts WHERE id = ?', id)), 201);
+  })
+  .put('/contacts/:id', async (c) => {
+    const k = await body(c, S.contact);
+    const r = await first(c.env, `UPDATE contacts SET name=?, relationship=?, phone=?, email=?, notify_sos=?, notify_checkins=?, share_location=?, share_medical=? WHERE id=? AND user_id=? RETURNING *`,
+      k.name, k.relationship, k.phone, k.email, bit(k.notifySos), bit(k.notifyCheckins), bit(k.shareLocation), bit(k.shareMedical), c.req.param('id'), c.get('user').id);
+    if (!r) fail(404, 'not_found', 'That contact was not found.');
+    return c.json(contactDto(r));
+  })
+  .post('/contacts/order', async (c) => {
+    const { ids } = await body(c, S.order);
+    if (ids.length) await c.env.DB.batch(ids.map((id, i) => q(c.env, 'UPDATE contacts SET priority = ? WHERE id = ? AND user_id = ?', i + 1, id, c.get('user').id)));
+    return c.json({ ok: true });
+  })
+  .delete('/contacts/:id', async (c) => {
+    await q(c.env, 'DELETE FROM contacts WHERE id = ? AND user_id = ?', c.req.param('id'), c.get('user').id).run();
+    return c.json({ ok: true });
+  })
+
+  .get('/medical', async (c) => c.json(await loadProfile(c.env, c.get('user').id)))
+  .put('/medical', async (c) => {
+    const p = await body(c, S.medicalProfile);
+    const id = c.get('user').id;
+    await q(c.env, `INSERT INTO medical_profiles (user_id, data_enc, updated_at) VALUES (?,?,?)
+                    ON CONFLICT (user_id) DO UPDATE SET data_enc = excluded.data_enc, updated_at = excluded.updated_at`, id, await seal(c.env, id, p), Date.now()).run();
+    return c.json(p);
+  })
+  .get('/medical/access', async (c) => c.json(await all(c.env, 'SELECT id, viewer, reason, at FROM medical_access_log WHERE user_id = ? ORDER BY at DESC LIMIT 100', c.get('user').id)))
+
+  .get('/export', async (c) => {
+    const id = c.get('user').id;
+    const rows = (table: string, cols = '*') => all(c.env, `SELECT ${cols} FROM ${table} WHERE user_id = ?`, id);
+    const meds = await all(c.env, 'SELECT * FROM medications WHERE user_id = ?', id);
+    return c.json({
+      exportedAt: new Date().toISOString(),
+      profile: userDto(c.get('user')), medicalProfile: await loadProfile(c.env, id),
+      contacts: (await rows('contacts')).map(contactDto),
+      checkinSchedules: await rows('checkin_schedules'), checkins: await rows('checkins'), sosEvents: await rows('sos_events'),
+      alerts: await rows('alerts', 'contact_name, kind, ref_id, created_at, viewed_at, acknowledged_at, responding_at'),
+      medications: await Promise.all(meds.map((m) => medicationDto(c.env, m))),
+      doses: await Promise.all((await rows('doses')).map((d) => doseDto(c.env, d))),
+      measurements: await Promise.all((await rows('measurements')).map((m) => measurementDto(c.env, m))),
+      healthDevices: await rows('health_devices'), events: await rows('events'), medicalAccess: await rows('medical_access_log'),
+      signedInDevices: await rows('login_devices', 'name, platform, created_at, last_seen_at'),
+    }, 200, { 'content-disposition': 'attachment; filename="medalert-export.json"' });
+  });

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.next/
+out/
+.expo/
+.wrangler/
+.dev.vars
+.env
+.env.*
+!.env.example
+apps/mobile/android/
+apps/mobile/ios/
+*.tsbuildinfo
+.DS_Store

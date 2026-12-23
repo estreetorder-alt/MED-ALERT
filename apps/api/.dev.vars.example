@@ -1,0 +1,8 @@
+# Copy to .dev.vars for local work. Development mode simulates sending and
+# returns sign-in codes in the response, so never use it on a public server.
+ENVIRONMENT=development
+PUBLIC_API_URL=http://localhost:8787
+ALLOWED_ORIGINS=http://localhost:8081,http://localhost:3000,http://localhost:5173
+ADMIN_EMAILS=admin@example.com
+DATA_KEY=
+OTP_KEY=
