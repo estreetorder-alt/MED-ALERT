@@ -40,7 +40,7 @@ CREATE TABLE login_devices (
   push_token TEXT,
   notifications_allowed INTEGER,
   battery INTEGER,
-  local_reminders_at INTEGER,
+  local_reminders_until INTEGER,
   last_seen_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
   UNIQUE (user_id, install_id)

@@ -101,7 +101,7 @@ export const auth = router()
     const now = Date.now();
     const set = setClause({
       push_token: h.pushToken, notifications_allowed: h.notificationsAllowed, battery: h.battery,
-      local_reminders_at: h.localReminders === undefined ? undefined : h.localReminders ? now : null, last_seen_at: now,
+      local_reminders_until: h.localRemindersUntil, last_seen_at: now,
     });
     await c.env.DB.batch([
       // A push token belongs to one signed-in person at a time.

@@ -33,11 +33,11 @@ export async function pushToUser(
   opts: { skipIfLocal?: boolean; now: number },
 ): Promise<Message[]> {
   const devices = await all(env,
-    `SELECT d.id, d.push_token, d.local_reminders_at FROM login_devices d JOIN users u ON u.id = d.user_id
+    `SELECT d.id, d.push_token, d.local_reminders_until FROM login_devices d JOIN users u ON u.id = d.user_id
       WHERE d.user_id = ? AND d.push_token IS NOT NULL AND u.push_enabled = 1`, userId);
   return devices
     // The phone rings the first reminder itself, even offline; a push would ring it twice.
-    .filter((d) => !(opts.skipIfLocal && d.local_reminders_at && opts.now - d.local_reminders_at < 7 * 1440 * MIN))
+    .filter((d) => !(opts.skipIfLocal && d.local_reminders_until > opts.now))
     .map((d) => ({ ...m, userId, channel: 'push', target: d.push_token, dedupeKey: `${m.dedupeKey}:${d.id}` }));
 }
 

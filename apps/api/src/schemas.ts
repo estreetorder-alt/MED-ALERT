@@ -35,7 +35,9 @@ export const profile = z.object({
 }).partial();
 export const heartbeat = z.object({
   pushToken: z.string().max(200).nullable(), notificationsAllowed: z.boolean(),
-  battery: z.number().int().min(0).max(100).nullable(), localReminders: z.boolean(),
+  battery: z.number().int().min(0).max(100).nullable(), 
+  /** The phone has its own alarms set for every reminder up to this time. */
+  localRemindersUntil: z.number().int().nullable(),
 }).partial();
 export const contact = z.object({
   name: name(), relationship: text(40).default(''),

@@ -20,3 +20,6 @@ export const colors = {
   redDark: '#A01F24',
   redSoft: '#FCEBEB',
 } as const;
+
+/** The app is for the United States first. Change this before launching elsewhere. */
+export const EMERGENCY_NUMBER = '911';

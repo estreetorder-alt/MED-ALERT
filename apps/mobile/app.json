@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "MED ALERT",
+    "slug": "med-alert",
+    "scheme": "medalert",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.medalert.app",
+      "supportsTablet": true,
+      "infoPlist": { "ITSAppUsesNonExemptEncryption": false }
+    },
+    "android": {
+      "package": "com.medalert.app",
+      "adaptiveIcon": { "foregroundImage": "./assets/icon-foreground.png", "backgroundColor": "#1D5FBF" },
+      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM", "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"]
+    },
+    "web": { "favicon": "./assets/icon.png", "bundler": "metro", "output": "single" },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-localization",
+      "expo-status-bar",
+      ["expo-notifications", { "icon": "./assets/notification.png", "color": "#1D5FBF" }],
+      ["expo-location", { "locationWhenInUsePermission": "Your location is shared with your emergency contacts only when you ask for help, and to find people nearby if you turn that on." }]
+    ],
+    "extra": { "apiUrl": "http://localhost:8787" }
+  }
+}

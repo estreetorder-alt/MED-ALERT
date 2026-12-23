@@ -130,6 +130,16 @@ describe('daily check-in', () => {
     expect((await checkin()).missReason).toBe('notifications_off');
   });
 
+  it('does not ring twice when the phone sets its own alarms', async () => {
+    const { rose } = await setup();
+    await rose.call('POST', '/auth/heartbeat', { localRemindersUntil: START + 5 * MIN });
+    const pushes = async () => (await db(`SELECT COUNT(*) AS n FROM notifications WHERE kind = 'checkin_reminder' AND channel = 'push'`))[0]!.n;
+    await runTo(1);
+    expect(await pushes()).toBe(0);
+    await runTo(16);
+    expect(await pushes()).toBe(1);
+  });
+
   it('device activity never counts as a confirmation', async () => {
     const { rose, checkin } = await setup();
     await runTo(1);
