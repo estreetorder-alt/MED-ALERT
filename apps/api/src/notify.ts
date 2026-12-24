@@ -1,4 +1,6 @@
 import { all, bit, first, isDev, MIN, q, uid, type Env } from './env';
+import { sendGmail, SmtpError } from './smtp';
+import { parseSubscription, sendWebPush } from './webpush';
 
 export interface Message {
   userId: string;
@@ -50,11 +52,65 @@ const httpFailure = async (r: Response): Promise<Result> => ({
   status: 'failed', error: `HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`, retry: r.status === 429 || r.status >= 500,
 });
 
+const gmail = (env: Env) => (env.GMAIL_ADDRESS && env.GMAIL_APP_PASSWORD ? { user: env.GMAIL_ADDRESS.trim(), password: env.GMAIL_APP_PASSWORD.replace(/\s/g, '') } : null);
+const resend = (env: Env) => !!(env.RESEND_API_KEY && env.EMAIL_FROM);
+export const usesGmail = (env: Env) => !resend(env) && !!gmail(env);
+
+/** One email, through Resend when it is set up and otherwise through Gmail. */
+export async function sendEmail(env: Env, m: { id: string; to: string; subject: string; text: string }): Promise<Result> {
+  if (resend(env)) {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST', signal: AbortSignal.timeout(10_000),
+      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': m.id },
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: [m.to], subject: m.subject, text: m.text }),
+    });
+    return r.ok ? { status: 'sent', providerId: ((await r.json()) as any).id } : httpFailure(r);
+  }
+  const login = gmail(env);
+  if (!login) return { status: isDev(env) ? 'simulated' : 'not_configured' };
+  try {
+    await sendGmail(login, m);
+    return { status: 'sent' };
+  } catch (e) {
+    return { status: 'failed', error: String(e).slice(0, 200), retry: !(e instanceof SmtpError) || e.retry };
+  }
+}
+
+const twilio = (env: Env) => !!(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM);
+const telnyx = (env: Env) => !!(env.TELNYX_API_KEY && env.TELNYX_FROM);
+
+export async function sendSms(env: Env, m: { to: string; text: string }): Promise<Result> {
+  const signal = AbortSignal.timeout(10_000);
+  if (telnyx(env)) {
+    const r = await fetch('https://api.telnyx.com/v2/messages', {
+      method: 'POST', signal, headers: { authorization: `Bearer ${env.TELNYX_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: env.TELNYX_FROM, to: m.to, text: m.text }),
+    });
+    return r.ok ? { status: 'sent', providerId: ((await r.json()) as any).data?.id } : httpFailure(r);
+  }
+  if (!twilio(env)) return { status: isDev(env) ? 'simulated' : 'not_configured' };
+  const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`, {
+    method: 'POST', signal,
+    headers: { authorization: `Basic ${btoa(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`)}` },
+    body: new URLSearchParams({ To: m.to, From: env.TWILIO_FROM!, Body: m.text, StatusCallback: `${env.PUBLIC_API_URL}/hooks/twilio` }),
+  });
+  return r.ok ? { status: 'sent', providerId: ((await r.json()) as any).sid } : httpFailure(r);
+}
+
 async function send(env: Env, n: any): Promise<Result> {
   const signal = AbortSignal.timeout(10_000);
   if (n.channel === 'push') {
     if (isDev(env)) return { status: 'simulated' };
     const data = n.data ? JSON.parse(n.data) : {};
+    const subscription = n.target.startsWith('{') ? parseSubscription(n.target) : null;
+    if (subscription) {
+      if (!env.VAPID_KEY) return { status: 'not_configured' };
+      const r = await sendWebPush(env.VAPID_KEY, env.PUBLIC_API_URL, subscription, { title: n.title, body: n.body, tag: n.ref_id, url: data.url }, signal);
+      if (r.ok) return { status: 'sent' };
+      // The person removed the app or turned notifications off.
+      if (r.status === 404 || r.status === 410) await q(env, 'UPDATE login_devices SET push_token = NULL WHERE push_token = ?', n.target).run();
+      return httpFailure(r);
+    }
     const r = await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST', signal,
       headers: {
@@ -73,22 +129,8 @@ async function send(env: Env, n: any): Promise<Result> {
     if (error === 'DeviceNotRegistered') await q(env, 'UPDATE login_devices SET push_token = NULL WHERE push_token = ?', n.target).run();
     return { status: 'failed', error, retry: error === 'MessageRateExceeded' };
   }
-  if (n.channel === 'email') {
-    if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return { status: isDev(env) ? 'simulated' : 'not_configured' };
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST', signal,
-      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': n.id },
-      body: JSON.stringify({ from: env.EMAIL_FROM, to: [n.target], subject: n.title, text: n.body }),
-    });
-    return r.ok ? { status: 'sent', providerId: ((await r.json()) as any).id } : httpFailure(r);
-  }
-  if (!env.TWILIO_ACCOUNT_SID || !env.TWILIO_AUTH_TOKEN || !env.TWILIO_FROM) return { status: isDev(env) ? 'simulated' : 'not_configured' };
-  const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`, {
-    method: 'POST', signal,
-    headers: { authorization: `Basic ${btoa(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`)}` },
-    body: new URLSearchParams({ To: n.target, From: env.TWILIO_FROM, Body: n.body, StatusCallback: `${env.PUBLIC_API_URL}/hooks/twilio` }),
-  });
-  return r.ok ? { status: 'sent', providerId: ((await r.json()) as any).sid } : httpFailure(r);
+  if (n.channel === 'email') return sendEmail(env, { id: n.id, to: n.target, subject: n.title, text: n.body });
+  return sendSms(env, { to: n.target, text: n.body });
 }
 
 /** Send whatever is due. Rows are leased first, so overlapping runs do not send twice. */
@@ -152,6 +194,6 @@ export async function recordProviderStatus(env: Env, providerId: string, outcome
 }
 
 export const channelsAvailable = (env: Env) => ({
-  email: isDev(env) || !!(env.RESEND_API_KEY && env.EMAIL_FROM),
-  sms: isDev(env) || !!(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM),
+  email: isDev(env) || resend(env) || !!gmail(env),
+  sms: isDev(env) || twilio(env) || telnyx(env),
 });

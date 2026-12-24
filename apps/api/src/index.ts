@@ -4,6 +4,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { router } from './app';
 import { tick } from './engine';
 import type { Env } from './env';
+import { withProviders } from './providers';
 import { admin } from './routes/admin';
 import { auth } from './routes/auth';
 import { circle } from './routes/circle';
@@ -45,6 +46,6 @@ app.route('/hooks', hooks);
 app.route('/r', responder);
 
 export default {
-  fetch: app.fetch,
-  scheduled: (event, env, ctx) => ctx.waitUntil(tick(env, event.scheduledTime)),
+  fetch: async (request, env, ctx) => app.fetch(request, await withProviders(env), ctx),
+  scheduled: (event, env, ctx) => ctx.waitUntil(withProviders(env).then((e) => tick(e, event.scheduledTime))),
 } satisfies ExportedHandler<Env>;

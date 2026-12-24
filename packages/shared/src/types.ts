@@ -5,7 +5,7 @@ import type { MeasurementType } from './measurements';
 export interface User {
   id: string; email: string | null; phone: string | null; username: string | null; name: string;
   timeZone: string; role: 'user' | 'support' | 'admin'; pushEnabled: boolean; emailEnabled: boolean;
-  shareLocationInSos: boolean; showMedicationNames: boolean;
+  shareLocationInSos: boolean; showMedicationNames: boolean; hasPassword: boolean;
 }
 export interface LoginDevice {
   id: string; name: string; platform: string; lastSeenAt: number; createdAt: number; current: boolean;
@@ -14,6 +14,8 @@ export interface LoginDevice {
 export interface Contact {
   id: string; name: string; relationship: string; phone: string | null; email: string | null;
   priority: number; notifySos: boolean; notifyCheckins: boolean; shareLocation: boolean; shareMedical: boolean;
+  /** They connected their own app, so alerts also ring there. */
+  appConnected: boolean;
 }
 export interface CheckinSchedule {
   id: string; label: string; time: string; days: number; timeZone: string; active: boolean;
@@ -69,5 +71,7 @@ export interface Home {
   lastConfirmedAt: number | null; dueDoses: Dose[]; nextDose: { name: string; at: number } | null; activeSos: SosEvent | null;
   sosContacts: number; reachableSosContacts: number; devices: { total: number; connected: number };
   activity: ActivityItem[]; notices: string[];
+  /** Open alerts from people who chose me as their contact. */
+  alertsForMe: { id: string; name: string; kind: 'sos' | 'missed_checkin'; at: number; responding: boolean; url: string }[];
 }
 export interface CirclePerson { id: string; username: string; name: string; distance?: string; state: 'none' | 'incoming' | 'outgoing' | 'connected' }

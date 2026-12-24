@@ -6,9 +6,8 @@ export interface Env {
   PUBLIC_API_URL: string;
   ALLOWED_ORIGINS: string;
   ADMIN_EMAILS?: string;
-  /** Before there is a domain to send email from: invited testers sign in with this shared code (8 to 12 digits). */
+  /** Fixed code (8 to 12 digits) that only the administrator addresses can sign in with. */
   TEST_CODE?: string;
-  TEST_EMAILS?: string;
   /** 32 random bytes, base64. Encrypts health data. Losing it makes that data unreadable. */
   DATA_KEY: string;
   /** Random string that keys the hashes of one-time codes. */
@@ -21,6 +20,13 @@ export interface Env {
   TWILIO_ACCOUNT_SID?: string;
   TWILIO_AUTH_TOKEN?: string;
   TWILIO_FROM?: string;
+  TELNYX_API_KEY?: string;
+  TELNYX_FROM?: string;
+  /** Free alternative to Resend that needs no domain. About 500 messages a day. */
+  GMAIL_ADDRESS?: string;
+  GMAIL_APP_PASSWORD?: string;
+  /** Private key (JWK) that signs reminders to the browser app. */
+  VAPID_KEY?: string;
   EXPO_ACCESS_TOKEN?: string;
 }
 
@@ -29,9 +35,8 @@ export const DAY = 86_400_000;
 export const isDev = (env: Env) => env.ENVIRONMENT === 'development';
 const emails = (list?: string) => (list ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 export const isAdminEmail = (env: Env, email: string) => emails(env.ADMIN_EMAILS).includes(email);
-/** Only invited people can sign in. A code shorter than 8 digits is ignored because it could be guessed. */
-export const isTestVersion = (env: Env) => /^\d{8,12}$/.test(env.TEST_CODE ?? '');
-export const isTester = (env: Env, email: string) => isTestVersion(env) && (isAdminEmail(env, email) || emails(env.TEST_EMAILS).includes(email));
+/** Lets the administrator in without email. Shorter codes are ignored because they could be guessed. */
+export const usesAdminCode = (env: Env, email: string) => /^\d{8,12}$/.test(env.TEST_CODE ?? '') && isAdminEmail(env, email);
 export const uid = () => crypto.randomUUID();
 
 export function fail(status: 400 | 401 | 403 | 404 | 409 | 429 | 500, code: string, message: string): never {

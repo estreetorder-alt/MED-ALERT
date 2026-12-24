@@ -3,7 +3,9 @@ import type { Env } from './env';
 const enc = new TextEncoder();
 export const b64 = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b as ArrayBuffer)));
 export const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-const b64url = (b: Uint8Array) => b64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export const b64url = (b: Uint8Array) => b64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+export const unb64url = (s: string) => unb64(s.replace(/-/g, '+').replace(/_/g, '/'));
 
 export const randomToken = (bytes = 32) => b64url(crypto.getRandomValues(new Uint8Array(bytes)));
 export const sha256 = async (s: string) => b64(await crypto.subtle.digest('SHA-256', enc.encode(s)));
@@ -27,6 +29,28 @@ export function randomCode(): string {
   const n = new Uint32Array(1);
   do crypto.getRandomValues(n); while (n[0]! >= 4_294_000_000);
   return String(n[0]! % 1_000_000).padStart(6, '0');
+}
+
+/**
+ * Passwords: PBKDF2, then a keyed hash with a secret that is not in the
+ * database, so a copy of the database alone cannot be used to guess them. The
+ * round count is stored with each hash and is limited by the 10 ms of CPU time
+ * per request on Workers Free. Raise it on Workers Paid.
+ */
+const ROUNDS = 25_000;
+async function derive(env: Env, password: string, salt: Uint8Array, rounds: number) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(password.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, key, 256);
+  return hmac(`password:${env.OTP_KEY}`, b64(bits));
+}
+export async function hashPassword(env: Env, password: string) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return `p1.${ROUNDS}.${b64(salt)}.${await derive(env, password, salt, ROUNDS)}`;
+}
+/** Does the same work when there is no account, so timing does not reveal who has one. */
+export async function checkPassword(env: Env, password: string, stored: string | null): Promise<boolean> {
+  const [version, rounds, salt, hash] = (stored ?? `p1.${ROUNDS}.${b64(new Uint8Array(16))}.none`).split('.');
+  return safeEqual(await derive(env, password, unb64(salt!), Number(rounds)), hash!) && version === 'p1' && stored !== null;
 }
 
 let cached: { raw: string; key: Promise<CryptoKey> } | undefined;

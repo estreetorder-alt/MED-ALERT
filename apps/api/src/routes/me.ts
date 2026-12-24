@@ -1,21 +1,24 @@
 import type { Contact, Home, MedicalProfile, User } from '@medalert/shared';
 import { body, requireUser, router } from '../app';
-import { open, seal } from '../crypto';
-import { all, bit, DAY, fail, first, q, setClause, uid, type Env, isTestVersion } from '../env';
-import { CHECKIN_SELECT, checkinDto, nextDoseAt, sosDto } from '../engine';
+import { open, seal, sha256 } from '../crypto';
+import { all, bit, DAY, fail, first, MIN, q, setClause, uid, type Env } from '../env';
+import { CHECKIN_SELECT, checkinDto, contactMessages, nextDoseAt, sosDto } from '../engine';
 import { nextOccurrence } from '@medalert/shared';
-import { channelsAvailable } from '../notify';
+import { channelsAvailable, deliver, queue } from '../notify';
 import * as S from '../schemas';
 import { doseDto, medicationDto, type MedicationDetails } from './medications';
 import { measurementDto } from './devices';
+import { limitAttempts } from './auth';
 
 export const userDto = (u: any): User => ({
   id: u.id, email: u.email, phone: u.phone, username: u.username, name: u.name, timeZone: u.time_zone, role: u.role,
   pushEnabled: !!u.push_enabled, emailEnabled: !!u.email_enabled, shareLocationInSos: !!u.share_location_in_sos, showMedicationNames: !!u.show_medication_names,
+  hasPassword: !!u.password_hash,
 });
 const contactDto = (c: any): Contact => ({
   id: c.id, name: c.name, relationship: c.relationship, phone: c.phone, email: c.email, priority: c.priority,
   notifySos: !!c.notify_sos, notifyCheckins: !!c.notify_checkins, shareLocation: !!c.share_location, shareMedical: !!c.share_medical,
+  appConnected: !!c.linked_user_id,
 });
 const EMPTY_PROFILE: MedicalProfile = { fullName: '', dateOfBirth: '', bloodGroup: '', allergies: '', conditions: '', doctorName: '', doctorPhone: '', emergencyInstructions: '' };
 export async function loadProfile(env: Env, userId: string): Promise<MedicalProfile> {
@@ -60,24 +63,26 @@ export const me = router()
     const user = c.get('user');
     const now = Date.now();
     const id = user.id;
-    const [next, open_, last, doses, nextDose, sos, contacts, devices, activity, phones] = (await c.env.DB.batch([
+    const [next, open_, last, doses, nextDose, sos, contacts, devices, activity, alerts, phones] = (await c.env.DB.batch([
       q(c.env, 'SELECT id, label, next_run_at FROM checkin_schedules WHERE user_id = ? AND next_run_at IS NOT NULL ORDER BY next_run_at LIMIT 1', id),
       q(c.env, `${CHECKIN_SELECT} WHERE c.user_id = ? AND c.status IN ('pending','missed') AND c.scheduled_for > ? ORDER BY c.scheduled_for`, id, now - DAY),
       q(c.env, `SELECT MAX(resolved_at) AS at FROM checkins WHERE user_id = ? AND status IN ('confirmed','confirmed_late')`, id),
       q(c.env, `SELECT * FROM doses WHERE user_id = ? AND status = 'pending' ORDER BY scheduled_for`, id),
       q(c.env, 'SELECT t.next_run_at, m.details_enc FROM medication_times t JOIN medications m ON m.id = t.medication_id WHERE t.user_id = ? AND t.next_run_at IS NOT NULL ORDER BY t.next_run_at LIMIT 1', id),
       q(c.env, 'SELECT * FROM sos_events WHERE user_id = ? AND ended_at IS NULL', id),
-      q(c.env, 'SELECT phone, email FROM contacts WHERE user_id = ? AND notify_sos = 1', id),
+      q(c.env, `SELECT phone, email, EXISTS (SELECT 1 FROM login_devices d WHERE d.user_id = linked_user_id AND d.push_token IS NOT NULL) AS app FROM contacts WHERE user_id = ? AND notify_sos = 1`, id),
       q(c.env, 'SELECT COUNT(*) AS total, SUM(connected = 1) AS connected FROM health_devices WHERE user_id = ?', id),
       q(c.env, 'SELECT id, type, occurred_at AS at, detail FROM events WHERE user_id = ? ORDER BY received_at DESC LIMIT 6', id),
+      q(c.env, `SELECT a.id, a.kind, a.token, a.created_at, a.responding_at, u.name FROM alerts a JOIN contacts k ON k.id = a.contact_id JOIN users u ON u.id = a.user_id
+                 LEFT JOIN sos_events s ON s.id = a.ref_id LEFT JOIN checkins ch ON ch.id = a.ref_id
+                WHERE k.linked_user_id = ? AND a.created_at > ? AND ((a.kind = 'sos' AND s.ended_at IS NULL) OR (a.kind <> 'sos' AND ch.status = 'missed')) ORDER BY a.created_at DESC`, id, now - DAY),
       q(c.env, `SELECT notifications_allowed FROM login_devices WHERE id = ? AND platform <> 'web'`, c.get('deviceId')),
-    ])).map((r) => r.results as any[]) as [any[], any[], any[], any[], any[], any[], any[], any[], any[], any[]];
+    ])).map((r) => r.results as any[]) as [any[], any[], any[], any[], any[], any[], any[], any[], any[], any[], any[]];
     const can = channelsAvailable(c.env);
-    const reachable = contacts.filter((x) => (x.phone && can.sms) || (x.email && can.email)).length;
+    const reachable = contacts.filter((x) => x.app || (x.phone && can.sms) || (x.email && can.email)).length;
     const notices: string[] = [];
-    if (isTestVersion(c.env)) notices.push('This is a test version. Messages to your contacts may not arrive. In an emergency, call 911.');
     if (!contacts.length) notices.push('Add an emergency contact so someone is told if you need help.');
-    else if (!reachable) notices.push('We cannot message your emergency contacts yet. In an emergency, call 911.');
+    else if (!reachable) notices.push('We cannot reach your emergency contacts yet. Open a contact and connect their app. In an emergency, call 911.');
     if (phones[0]?.notifications_allowed === 0) notices.push('Notifications are off on this phone. Turn them on to get reminders.');
     return c.json<Home>({
       user: userDto(user), now,
@@ -88,6 +93,7 @@ export const me = router()
       activeSos: sos[0] ? await sosDto(c.env, sos[0], now) : null,
       sosContacts: contacts.length, reachableSosContacts: reachable,
       devices: { total: devices[0].total, connected: devices[0].connected ?? 0 }, activity, notices,
+      alertsForMe: alerts.map((a) => ({ id: a.id, name: a.name, kind: a.kind === 'sos' ? 'sos' : 'missed_checkin', at: a.created_at, responding: !!a.responding_at, url: `${c.env.PUBLIC_API_URL}/r/${a.token}` })),
     });
   })
 
@@ -113,6 +119,58 @@ export const me = router()
   .post('/contacts/order', async (c) => {
     const { ids } = await body(c, S.order);
     if (ids.length) await c.env.DB.batch(ids.map((id, i) => q(c.env, 'UPDATE contacts SET priority = ? WHERE id = ? AND user_id = ?', i + 1, id, c.get('user').id)));
+    return c.json({ ok: true });
+  })
+  /** A one-time code the contact enters in their own app. Nobody is connected without agreeing. */
+  .post('/contacts/:id/invite', async (c) => {
+    const id = c.req.param('id');
+    if (!await first(c.env, 'SELECT 1 FROM contacts WHERE id = ? AND user_id = ?', id, c.get('user').id)) fail(404, 'not_found', 'That contact was not found.');
+    const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no look-alikes
+    const code = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => letters[b % letters.length]).join('');
+    const expiresAt = Date.now() + 7 * DAY;
+    await q(c.env, 'INSERT INTO contact_invites (code_hash, contact_id, expires_at) VALUES (?,?,?) ON CONFLICT (contact_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at',
+      await sha256(code), id, expiresAt).run();
+    return c.json({ code: `${code.slice(0, 4)}-${code.slice(4)}`, expiresAt });
+  })
+  .delete('/contacts/:id/link', async (c) => {
+    await q(c.env, 'UPDATE contacts SET linked_user_id = NULL WHERE id = ? AND user_id = ?', c.req.param('id'), c.get('user').id).run();
+    return c.json({ ok: true });
+  })
+  /** So people can find out that alerts arrive before they need them. */
+  .post('/contacts/:id/test', async (c) => {
+    const user = c.get('user');
+    const now = Date.now();
+    const k = await first(c.env, 'SELECT * FROM contacts WHERE id = ? AND user_id = ?', c.req.param('id'), user.id);
+    if (!k) fail(404, 'not_found', 'That contact was not found.');
+    const ref = `test:${k.id}:${Math.floor(now / MIN)}`;
+    const messages = await contactMessages(c.env, k, {
+      userId: user.id, kind: 'test', refId: ref, dedupeKey: ref,
+      title: `Test alert from ${user.name}`, body: `${user.name} is testing MED ALERT. Everything is fine. A real alert will arrive the same way.`,
+    });
+    if (messages.length) await c.env.DB.batch(messages.map((m) => queue(c.env, now, m)));
+    await deliver(c.env, now, ref);
+    const sent = await all(c.env, 'SELECT channel, status FROM notifications WHERE ref_id = ?', ref);
+    return c.json({ sent: [...new Set(sent.filter((n) => ['sent', 'delivered', 'simulated'].includes(n.status)).map((n) => n.channel))] });
+  })
+
+  /** People who chose me as their emergency contact. */
+  .get('/watching', async (c) => c.json(await all(c.env, `SELECT k.id, u.name, k.notify_sos = 1 AS sos, k.notify_checkins = 1 AS checkins FROM contacts k JOIN users u ON u.id = k.user_id WHERE k.linked_user_id = ? ORDER BY u.name`, c.get('user').id)))
+  .post('/watching', async (c) => {
+    const { code } = await body(c, S.join);
+    const now = Date.now();
+    const me = c.get('user').id;
+    await limitAttempts(c, `join:${me}`, now, 10, 60);
+    const hash = await sha256(code);
+    const invite = await first(c.env, 'SELECT i.contact_id, k.user_id, u.name FROM contact_invites i JOIN contacts k ON k.id = i.contact_id JOIN users u ON u.id = k.user_id WHERE i.code_hash = ? AND i.expires_at > ?', hash, now);
+    if (!invite) fail(404, 'not_found', 'That code is not right or has expired. Ask for a new one.');
+    if (invite.user_id === me) fail(400, 'yourself', 'This is your own code. Give it to your contact to enter in their app.');
+    const used = await q(c.env, 'DELETE FROM contact_invites WHERE code_hash = ?', hash).run();
+    if (!used.meta.changes) fail(404, 'not_found', 'That code was already used.');
+    await q(c.env, 'UPDATE contacts SET linked_user_id = ? WHERE id = ?', me, invite.contact_id).run();
+    return c.json({ name: invite.name });
+  })
+  .delete('/watching/:id', async (c) => {
+    await q(c.env, 'UPDATE contacts SET linked_user_id = NULL WHERE id = ? AND linked_user_id = ?', c.req.param('id'), c.get('user').id).run();
     return c.json({ ok: true });
   })
   .delete('/contacts/:id', async (c) => {

@@ -1,5 +1,6 @@
-import { EVERY_DAY, isValidTimeZone } from '@medalert/shared';
+import { EVERY_DAY, isValidTimeZone, MAX_CHECKINS } from '@medalert/shared';
 import { z } from 'zod';
+import { parseSubscription } from './webpush';
 
 const text = (max: number) => z.string().trim().max(max);
 const name = (max = 80) => text(max).min(1, 'is required');
@@ -24,17 +25,23 @@ export const location = z.object({
   accuracy: z.number().min(0).nullable(), at: z.number().int(),
 });
 export const destination = z.object({ destination: z.union([email, phone], 'Enter a valid email address or phone number.') });
-export const verify = destination.extend({
-  code: z.string().trim().regex(/^\d{6,12}$/, 'must be 6 to 12 digits'),
+const code = z.string().trim().regex(/^\d{6,12}$/, 'must be 6 to 12 digits');
+const thisDevice = {
   installId: z.string().min(8).max(100), deviceName: name(), platform: z.enum(['ios', 'android', 'web']),
-  timeZone: timeZone.optional(), replaceDeviceId: z.string().optional(),
-});
+  timeZone: timeZone.optional(), replaceDeviceId: z.string().optional(), remember: z.boolean().default(true),
+};
+const password = z.string().min(8, 'must have at least 8 characters').max(128)
+  .refine((p) => new Set(p).size > 3 && !/^(password|12345678|qwerty)/i.test(p), 'is too easy to guess');
+export const verify = destination.extend({ code, ...thisDevice });
+export const signUp = z.object({ email, password, name: name(), code: code.optional(), ...thisDevice });
+export const signIn = z.object({ email, password: z.string().min(1).max(128), ...thisDevice });
+export const newPassword = z.object({ password, current: z.string().max(128).optional() });
 export const profile = z.object({
   name: name(), username: z.string().trim().toLowerCase().regex(/^[a-z0-9_]{3,20}$/, 'use 3 to 20 letters, numbers or _').nullable(),
   timeZone, pushEnabled: z.boolean(), emailEnabled: z.boolean(), shareLocationInSos: z.boolean(), showMedicationNames: z.boolean(),
 }).partial();
 export const heartbeat = z.object({
-  pushToken: z.string().max(200).nullable(), notificationsAllowed: z.boolean(),
+  pushToken: z.string().max(1500).refine((t) => /^Expo(nent)?PushToken\[.{1,150}\]$/.test(t) || !!parseSubscription(t), 'is not valid').nullable(), notificationsAllowed: z.boolean(),
   battery: z.number().int().min(0).max(100).nullable(), 
   /** The phone has its own alarms set for every reminder up to this time. */
   localRemindersUntil: z.number().int().nullable(),
@@ -46,12 +53,17 @@ export const contact = z.object({
   notifySos: z.boolean().default(true), notifyCheckins: z.boolean().default(true),
   shareLocation: z.boolean().default(true), shareMedical: z.boolean().default(false),
 }).refine((c) => c.phone || c.email, 'Add a phone number or an email address.');
+export const join = z.object({ code: z.string().transform((s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '')).refine((s) => s.length === 8, 'has 8 letters and numbers') });
 export const order = z.object({ ids: z.array(z.string()).max(10) });
 export const schedule = z.object({
   label: name(40), time, days, timeZone, active: z.boolean().default(true),
   reminderCount: z.number().int().min(1).max(5).default(3), reminderIntervalMin: z.number().int().min(5).max(120).default(15),
   snoozeMin: z.number().int().min(5).max(120).default(15), maxSnoozes: z.number().int().min(0).max(5).default(2),
   contactIntervalMin: z.number().int().min(2).max(120).default(10),
+});
+export const plan = z.object({
+  times: z.array(time).min(1, 'add at least one time').max(MAX_CHECKINS).transform((t) => [...new Set(t)].sort()),
+  days, timeZone, reminderIntervalMin: z.number().int().min(5).max(120).optional(),
 });
 export const checkinAnswer = z.object({
   eventId, action: z.enum(['okay', 'snooze', 'help']), checkinId: z.string().optional(), scheduleId: z.string().optional(),

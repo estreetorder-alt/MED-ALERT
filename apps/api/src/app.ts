@@ -15,7 +15,8 @@ export async function body<S extends z.ZodType>(c: Ctx, schema: S): Promise<z.ou
   return fail(400, 'invalid', `${issue.path.join('.') || 'Request'}: ${issue.message}`);
 }
 
-const SESSION_LIFE = 90 * DAY;
+/** Without "remember me" a session ends after 12 hours of no use. */
+export const sessionLife = (remember: boolean) => (remember ? 90 * DAY : DAY / 2);
 
 export const requireUser: MiddlewareHandler<App> = async (c, next) => {
   const token = c.req.header('authorization')?.replace(/^Bearer /, '');
@@ -23,7 +24,7 @@ export const requireUser: MiddlewareHandler<App> = async (c, next) => {
   const now = Date.now();
   const hash = await sha256(token);
   const row = await first(c.env,
-    `SELECT u.*, s.login_device_id, s.expires_at, d.last_seen_at FROM sessions s
+    `SELECT u.*, s.login_device_id, s.expires_at, s.remember, s.by_code, s.created_at AS session_created_at, d.last_seen_at FROM sessions s
        JOIN users u ON u.id = s.user_id JOIN login_devices d ON d.id = s.login_device_id
       WHERE s.token_hash = ? AND s.expires_at > ?`, hash, now);
   if (!row) fail(401, 'signed_out', 'Your session has ended. Please sign in again.');
@@ -31,11 +32,10 @@ export const requireUser: MiddlewareHandler<App> = async (c, next) => {
   if (now - row.last_seen_at > 5 * MIN) {
     await c.env.DB.batch([
       q(c.env, 'UPDATE login_devices SET last_seen_at = ? WHERE id = ?', now, row.login_device_id),
-      q(c.env, 'UPDATE sessions SET expires_at = ? WHERE token_hash = ?', now + SESSION_LIFE, hash),
+      q(c.env, 'UPDATE sessions SET expires_at = ? WHERE token_hash = ?', now + sessionLife(!!row.remember), hash),
     ]);
   }
   c.set('user', row);
   c.set('deviceId', row.login_device_id);
   await next();
 };
-export { SESSION_LIFE };

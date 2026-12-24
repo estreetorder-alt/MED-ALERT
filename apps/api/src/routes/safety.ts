@@ -1,6 +1,6 @@
-import { nextOccurrence, type CheckinSchedule } from '@medalert/shared';
+import { MAX_CHECKINS, nextOccurrence, partOfDay, type CheckinSchedule } from '@medalert/shared';
 import { body, requireUser, router } from '../app';
-import { all, bit, fail, first, q, uid } from '../env';
+import { all, bit, DAY, fail, first, q, uid } from '../env';
 import { CHECKIN_SELECT, checkinDto, endSos, respondToCheckin, sosDto, startSos, updateSosLocation } from '../engine';
 import { deliver } from '../notify';
 import * as S from '../schemas';
@@ -12,12 +12,12 @@ const scheduleDto = (s: any): CheckinSchedule => ({
 
 export const checkins = router()
   .use(requireUser)
-  .get('/schedules', async (c) => c.json((await all(c.env, 'SELECT * FROM checkin_schedules WHERE user_id = ? ORDER BY time', c.get('user').id)).map(scheduleDto)))
+  .get('/schedules', async (c) => c.json((await all(c.env, 'SELECT * FROM checkin_schedules WHERE user_id = ? AND archived_at IS NULL ORDER BY time', c.get('user').id)).map(scheduleDto)))
   .post('/schedules', async (c) => {
     const s = await body(c, S.schedule);
     const now = Date.now();
     const user = c.get('user').id;
-    if ((await first(c.env, 'SELECT COUNT(*) AS n FROM checkin_schedules WHERE user_id = ?', user)).n >= 8) fail(400, 'too_many', 'You can have up to 8 check-ins.');
+    if ((await first(c.env, 'SELECT COUNT(*) AS n FROM checkin_schedules WHERE user_id = ? AND archived_at IS NULL', user)).n >= MAX_CHECKINS) fail(400, 'too_many', `You can have up to ${MAX_CHECKINS} check-ins a day.`);
     const row = await first(c.env, `INSERT INTO checkin_schedules
         (id, user_id, label, time, days, time_zone, active, reminder_count, reminder_interval_min, snooze_min, max_snoozes, contact_interval_min, next_run_at, created_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`,
@@ -29,13 +29,39 @@ export const checkins = router()
     const s = await body(c, S.schedule);
     const id = c.req.param('id');
     const row = await first(c.env, `UPDATE checkin_schedules SET label=?, time=?, days=?, time_zone=?, active=?, reminder_count=?, reminder_interval_min=?,
-        snooze_min=?, max_snoozes=?, contact_interval_min=?, next_run_at=? WHERE id=? AND user_id=? RETURNING *`,
+        snooze_min=?, max_snoozes=?, contact_interval_min=?, next_run_at=? WHERE id=? AND user_id=? AND archived_at IS NULL RETURNING *`,
       s.label, s.time, s.days, s.timeZone, bit(s.active), s.reminderCount, s.reminderIntervalMin, s.snoozeMin, s.maxSnoozes, s.contactIntervalMin,
       s.active ? nextOccurrence(s.time, s.days, s.timeZone, Date.now()) : null, id, c.get('user').id);
     if (!row) fail(404, 'not_found', 'That check-in was not found.');
     // Turning a check-in off also stops the one in progress; otherwise contacts would still be alerted.
     if (!s.active) await q(c.env, `UPDATE checkins SET status = 'cancelled', next_action_at = NULL WHERE schedule_id = ? AND status = 'pending'`, id).run();
     return c.json(scheduleDto(row));
+  })
+  /** Set all check-in times at once. Times that stay keep their own settings; times that go keep their history. */
+  .put('/plan', async (c) => {
+    const p = await body(c, S.plan);
+    const now = Date.now();
+    const user = c.get('user').id;
+    const current = await all(c.env, 'SELECT * FROM checkin_schedules WHERE user_id = ? AND archived_at IS NULL ORDER BY created_at', user);
+    const keep = new Map<string, any>();
+    for (const s of current) if (p.times.includes(s.time) && !keep.has(s.time)) keep.set(s.time, s);
+    const gone = current.filter((s) => keep.get(s.time) !== s);
+    await c.env.DB.batch([
+      ...p.times.map((time) => {
+        const next = nextOccurrence(time, p.days, p.timeZone, now);
+        const s = keep.get(time);
+        return s
+          ? q(c.env, 'UPDATE checkin_schedules SET days = ?, time_zone = ?, active = 1, reminder_interval_min = ?, next_run_at = ? WHERE id = ?',
+              p.days, p.timeZone, p.reminderIntervalMin ?? s.reminder_interval_min, next, s.id)
+          : q(c.env, `INSERT INTO checkin_schedules (id, user_id, label, time, days, time_zone, reminder_interval_min, next_run_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+              uid(), user, partOfDay(time), time, p.days, p.timeZone, p.reminderIntervalMin ?? 15, next, now);
+      }),
+      ...gone.flatMap((s) => [
+        q(c.env, 'UPDATE checkin_schedules SET archived_at = ?, active = 0, next_run_at = NULL WHERE id = ?', now, s.id),
+        q(c.env, `UPDATE checkins SET status = 'cancelled', next_action_at = NULL WHERE schedule_id = ? AND status = 'pending'`, s.id),
+      ]),
+    ]);
+    return c.json((await all(c.env, 'SELECT * FROM checkin_schedules WHERE user_id = ? AND archived_at IS NULL ORDER BY time', user)).map(scheduleDto));
   })
   .delete('/schedules/:id', async (c) => {
     await q(c.env, 'DELETE FROM checkin_schedules WHERE id = ? AND user_id = ?', c.req.param('id'), c.get('user').id).run();
@@ -47,6 +73,15 @@ export const checkins = router()
     const r = await body(c, S.checkinAnswer);
     const now = Date.now();
     const result = await respondToCheckin(c.env, c.get('user'), c.get('deviceId'), { ...r, occurredAt: S.clampTime(r.occurredAt, now) }, now);
+    // One "I'm okay" also answers older questions that are still open, which happens with hourly check-ins.
+    if (r.action === 'okay') {
+      const older = await all(c.env, `SELECT id FROM checkins WHERE user_id = ? AND status IN ('pending','missed') AND id <> ? AND scheduled_for <= ? AND scheduled_for > ?`,
+        c.get('user').id, result.checkin.id, S.clampTime(r.occurredAt, now), now - DAY);
+      for (const o of older) {
+        await respondToCheckin(c.env, c.get('user'), c.get('deviceId'), { action: 'okay', eventId: `${r.eventId}:${o.id}`, checkinId: o.id, occurredAt: S.clampTime(r.occurredAt, now) }, now);
+        c.executionCtx.waitUntil(deliver(c.env, now, o.id));
+      }
+    }
     if (result.sosId) await deliver(c.env, now, result.sosId);
     else c.executionCtx.waitUntil(deliver(c.env, now, result.checkin.id));
     return c.json(result);

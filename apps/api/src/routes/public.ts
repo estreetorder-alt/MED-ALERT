@@ -3,12 +3,14 @@ import { hmac, safeEqual, unb64 } from '../crypto';
 import { fail, first, MIN, q, uid } from '../env';
 import { channelsAvailable, recordProviderStatus } from '../notify';
 import * as S from '../schemas';
+import { publicKey } from '../webpush';
 
 export const open = router()
   .get('/health', async (c) => {
     await first(c.env, 'SELECT 1');
     return c.json({ ok: true, channels: channelsAvailable(c.env) });
   })
+  .get('/push-key', (c) => c.json({ key: c.env.VAPID_KEY ? publicKey(c.env.VAPID_KEY) : null }))
   .post('/support', async (c) => {
     const r = await body(c, S.support);
     const ip = c.req.header('cf-connecting-ip') ?? 'local';

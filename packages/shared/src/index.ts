@@ -4,3 +4,4 @@ export * from './events';
 export * from './measurements';
 export * from './gatt';
 export * from './types';
+export * from './plan';

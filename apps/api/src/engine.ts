@@ -24,13 +24,24 @@ export function logEvent(env: Env, e: {
 const isOpen = (id: string, status: string): Guard =>
   ({ sql: 'EXISTS (SELECT 1 FROM checkins WHERE id = ? AND status = ?)', params: [id, status] });
 
-/** Each contact hears by text and by email when both exist; two routes beat one. */
-function contactMessages(env: Env, c: { phone: string | null; email: string | null }, m: Omit<Message, 'channel' | 'target'>): Message[] {
+/**
+ * Each contact hears on every route they have: text, email, and the app if they
+ * connected it. More than one route beats one.
+ */
+export async function contactMessages(
+  env: Env, c: { phone: string | null; email: string | null; linked_user_id: string | null },
+  m: Omit<Message, 'channel' | 'target'>, url?: string,
+): Promise<Message[]> {
   const can = channelsAvailable(env);
+  // Their own reminder setting does not apply here: this is about someone else needing help.
+  const app: Message[] = c.linked_user_id
+    ? (await all(env, 'SELECT id, push_token FROM login_devices WHERE user_id = ? AND push_token IS NOT NULL', c.linked_user_id))
+        .map((d) => ({ ...m, channel: 'push', target: d.push_token, data: { url }, dedupeKey: `${m.dedupeKey}:app:${d.id}` }))
+    : [];
   const out: Message[] = [];
-  if (c.phone && (can.sms || !c.email)) out.push({ ...m, channel: 'sms', target: c.phone, dedupeKey: `${m.dedupeKey}:sms` });
-  if (c.email && (can.email || !out.length)) out.push({ ...m, channel: 'email', target: c.email, dedupeKey: `${m.dedupeKey}:email` });
-  return out;
+  if (c.phone && (can.sms || (!c.email && !app.length))) out.push({ ...m, channel: 'sms', target: c.phone, dedupeKey: `${m.dedupeKey}:sms` });
+  if (c.email && (can.email || (!out.length && !app.length))) out.push({ ...m, channel: 'email', target: c.email, dedupeKey: `${m.dedupeKey}:email` });
+  return [...app, ...out];
 }
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || 'They';
@@ -59,7 +70,7 @@ async function materializeCheckin(env: Env, s: any, now: number) {
 
 /** Best explanation for silence. It is shown as a possibility, never as a fact. */
 async function missReason(env: Env, checkin: any, now: number): Promise<MissReason> {
-  const devices = await all(env, `SELECT * FROM login_devices WHERE user_id = ? AND platform <> 'web' ORDER BY last_seen_at DESC`, checkin.user_id);
+  const devices = await all(env, `SELECT * FROM login_devices WHERE user_id = ? AND (platform <> 'web' OR push_token IS NOT NULL) ORDER BY last_seen_at DESC`, checkin.user_id);
   if (devices.length && devices.every((d) => d.notifications_allowed === 0)) return 'notifications_off';
   const sent = await all(env, 'SELECT status FROM notifications WHERE ref_id = ?', checkin.id);
   if (sent.length && sent.every((n) => n.status === 'failed' || n.status === 'not_configured')) return 'delivery_failed';
@@ -132,11 +143,11 @@ async function advanceCheckin(env: Env, c: any, now: number) {
       q(env, `INSERT OR IGNORE INTO alerts (id, user_id, contact_id, contact_name, kind, ref_id, token, created_at)
               SELECT ?,?,?,?,'missed_checkin',?,?,? WHERE ${guard.sql}`,
         alertId, c.user_id, contact.id, contact.name, c.id, token, now, ...guard.params),
-      ...contactMessages(env, contact, {
+      ...(await contactMessages(env, contact, {
         userId: c.user_id, alertId, kind: 'missed_checkin', critical: true, refId: c.id, dedupeKey: `alert:${c.id}:${contact.id}`,
         title: `${c.user_name} missed a safety check-in`,
         body: `${c.user_name} did not answer a scheduled safety check-in. This does not mean there is an emergency. ${REASON_TEXT[c.miss_reason as MissReason]} Please try to reach ${firstName(c.user_name)}: ${link(env, token)}`,
-      }).map((m) => queue(env, now, m, { sql: 'EXISTS (SELECT 1 FROM alerts WHERE id = ?)', params: [alertId] })),
+      }, link(env, token))).map((m) => queue(env, now, m, { sql: 'EXISTS (SELECT 1 FROM alerts WHERE id = ?)', params: [alertId] })),
     );
   }
   await env.DB.batch(statements);
@@ -145,9 +156,10 @@ async function advanceCheckin(env: Env, c: any, now: number) {
 /** Tell everyone who was alerted how it ended. */
 async function closingMessages(env: Env, refId: string, m: { userId: string; kind: string; title: string; body: string }, guard: Guard, now: number) {
   const people = await all(env,
-    `SELECT a.id AS alert_id, c.phone, c.email FROM alerts a JOIN contacts c ON c.id = a.contact_id WHERE a.ref_id = ?`, refId);
-  return people.flatMap((p) => contactMessages(env, p, { ...m, critical: true, refId, alertId: p.alert_id, dedupeKey: `${m.kind}:${p.alert_id}` })
-    .map((x) => queue(env, now, x, guard)));
+    `SELECT a.id AS alert_id, a.token, c.phone, c.email, c.linked_user_id FROM alerts a JOIN contacts c ON c.id = a.contact_id WHERE a.ref_id = ?`, refId);
+  const messages = await Promise.all(people.map((p) =>
+    contactMessages(env, p, { ...m, critical: true, refId, alertId: p.alert_id, dedupeKey: `${m.kind}:${p.alert_id}` }, link(env, p.token))));
+  return messages.flat().map((x) => queue(env, now, x, guard));
 }
 
 export interface CheckinResponse {
@@ -237,11 +249,11 @@ export async function startSos(env: Env, user: any, s: {
     statements.push(
       q(env, `INSERT OR IGNORE INTO alerts (id, user_id, contact_id, contact_name, kind, ref_id, token, created_at) SELECT ?,?,?,?,'sos',?,?,? WHERE ${created.sql}`,
         alertId, user.id, c.id, c.name, id, token, now, id),
-      ...contactMessages(env, c, {
+      ...(await contactMessages(env, c, {
         userId: user.id, alertId, kind: 'sos', critical: true, refId: id, dedupeKey: `sos:${id}:${c.id}:0`,
         title: `SOS: ${user.name} needs help`,
         body: `SOS: ${user.name} asked for help. Call them now, and call 911 if you cannot reach them or they are in danger. Details and reply: ${link(env, token)}`,
-      }).map((m) => queue(env, now, m, created)),
+      }, link(env, token))).map((m) => queue(env, now, m, created)),
     );
   }
   const [inserted] = await env.DB.batch(statements);
@@ -286,31 +298,33 @@ async function repeatSos(env: Env, s: any, now: number) {
     `SELECT a.id AS alert_id, a.token, c.* FROM alerts a JOIN contacts c ON c.id = a.contact_id WHERE a.ref_id = ? AND a.acknowledged_at IS NULL`, s.id);
   const n = s.repeats + 1;
   const guard: Guard = { sql: 'EXISTS (SELECT 1 FROM sos_events WHERE id = ? AND ended_at IS NULL AND repeats = ?)', params: [s.id, n] };
+  const messages = await Promise.all(people.map((p) => contactMessages(env, p, {
+    userId: s.user_id, alertId: p.alert_id, kind: 'sos', critical: true, refId: s.id, dedupeKey: `sos:${s.id}:${p.id}:${n}`,
+    title: `Still waiting: ${s.user_name} needs help`,
+    body: `Nobody is on the way yet. ${s.user_name} asked for help and the SOS is still open. Details and reply: ${link(env, p.token)}`,
+  }, link(env, p.token))));
   await env.DB.batch([
     q(env, 'UPDATE sos_events SET repeats = ?, next_action_at = ? WHERE id = ? AND ended_at IS NULL AND next_action_at = ?',
       n, !responding && n < SOS_REPEATS ? now + SOS_REPEAT : null, s.id, s.next_action_at),
-    ...people.flatMap((p) => contactMessages(env, p, {
-      userId: s.user_id, alertId: p.alert_id, kind: 'sos', critical: true, refId: s.id, dedupeKey: `sos:${s.id}:${p.id}:${n}`,
-      title: `Still waiting: ${s.user_name} needs help`,
-      body: `Nobody is on the way yet. ${s.user_name} asked for help and the SOS is still open. Details and reply: ${link(env, p.token)}`,
-    }).map((m) => queue(env, now, m, guard))),
+    ...messages.flat().map((m) => queue(env, now, m, guard)),
   ]);
 }
 
 const RANK = ['failed', 'created', 'sent', 'delivered', 'viewed', 'acknowledged', 'responding'] as const;
 
 export async function sosDto(env: Env, s: any, now: number): Promise<SosEvent> {
-  const alerts = await all(env, 'SELECT * FROM alerts WHERE ref_id = ? ORDER BY created_at, rowid', s.id);
+  const alerts = await all(env, 'SELECT a.*, c.linked_user_id FROM alerts a LEFT JOIN contacts c ON c.id = a.contact_id WHERE a.ref_id = ? ORDER BY a.created_at, a.rowid', s.id);
   const sent = await all(env, `SELECT alert_id, status, error, sent_at FROM notifications WHERE ref_id = ? AND kind = 'sos'`, s.id);
   const recipients = alerts.map((a) => {
     const mine = sent.filter((n) => n.alert_id === a.id);
     const has = (...st: string[]) => mine.some((n) => st.includes(n.status));
     const status = a.responding_at ? 'responding' : a.acknowledged_at ? 'acknowledged' : a.viewed_at ? 'viewed'
-      : has('delivered') ? 'delivered' : has('sent', 'simulated') ? 'sent' : has('queued') ? 'created' : 'failed';
+      : has('delivered') ? 'delivered' : has('sent', 'simulated') ? 'sent' : has('queued') || a.linked_user_id ? 'created' : 'failed';
     return {
       contactName: a.contact_name, status, sentAt: mine.reduce<number | null>((t, n) => t ?? n.sent_at, null),
       viewedAt: a.viewed_at, acknowledgedAt: a.acknowledged_at, respondingAt: a.responding_at,
       problem: has('simulated') ? 'Test mode: no real message was sent'
+        : status === 'created' && a.linked_user_id && !has('queued') ? 'They will see it when they open the app'
         : status === 'failed' ? (has('not_configured') ? 'Messaging is not set up' : 'Message could not be sent') : null,
     } satisfies SosEvent['recipients'][number];
   });
@@ -437,6 +451,8 @@ export async function tick(env: Env, now: number) {
   if (Math.floor(now / MIN) % 1440 === 9 * 60) {
     await env.DB.batch([
       q(env, 'DELETE FROM otp_codes WHERE created_at < ?', now - DAY),
+      q(env, 'DELETE FROM password_attempts WHERE at < ?', now - DAY),
+      q(env, 'DELETE FROM contact_invites WHERE expires_at < ?', now),
       q(env, 'DELETE FROM sessions WHERE expires_at < ?', now),
       q(env, 'DELETE FROM notifications WHERE created_at < ? AND next_attempt_at IS NULL', now - 90 * DAY),
       // Exact SOS positions are not kept longer than needed.
