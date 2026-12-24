@@ -31,7 +31,7 @@ Anyone who has the code and knows a tester's email can open that tester's accoun
 
 The website and app keep their `workers.dev` addresses until the new domain is connected to them.
 
-The deploy has been rehearsed from start to finish against a stand-in for Cloudflare, not yet against a real account.
+The first real deploy succeeded on 2026-12-24.
 
 ## Before real people depend on it
 

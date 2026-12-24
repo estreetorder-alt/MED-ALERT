@@ -17,7 +17,7 @@ Last updated 2026-12-24.
 | Public website, staff dashboard | Implemented, tested | Browser |
 | Email (Resend), texts (Twilio), push (Expo) | Implemented, not tested with a real account | Twilio retry and delivery callback tested with a stand-in |
 | Test version without a domain (invited testers, shared code) | Implemented, tested | API tests, browser |
-| Deploy to Cloudflare | Implemented, not yet run on a real account | Full rehearsal against a stand-in for Cloudflare |
+| Deploy to Cloudflare | Live test version since 2026-12-24 | Real deploy; all four addresses answered. Sign-in on the live version not yet confirmed. |
 | Android app | Test file builds; never opened on a phone | Build, signature and package checks |
 | iPhone app | Not built yet; needs an Apple Developer account | App compiles to JavaScript for iOS |
 | Reminders and answer buttons on a phone | Implemented, awaiting a phone test | None on a phone. Check on Android 14 and later that reminders ring on time, because exact alarms are off there until the person allows them. |
