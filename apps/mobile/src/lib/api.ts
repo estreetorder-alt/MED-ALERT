@@ -5,6 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? (Constants.expoConfig?.extra?.apiUrl as string);
+export const SITE_URL = process.env.EXPO_PUBLIC_SITE_URL ?? 'http://localhost:3000';
 export const newId = () => Crypto.randomUUID();
 
 export class ApiError extends Error {
@@ -20,13 +21,18 @@ export const setSignedOutHandler = (f: () => void) => { onSignedOut = f; };
 
 export async function getToken() {
   // Reminders can be answered while the phone is locked, so the key must be readable then.
-  token ??= secure ? await SecureStore.getItemAsync(TOKEN) : await AsyncStorage.getItem(TOKEN);
+  token ??= secure ? await SecureStore.getItemAsync(TOKEN) : sessionStorage.getItem(TOKEN) ?? await AsyncStorage.getItem(TOKEN);
   return token;
 }
-export async function setToken(value: string | null) {
+/** Without "remember me" the key lives only until the app or browser tab is closed. */
+export async function setToken(value: string | null, remember = true) {
   token = value;
-  if (!secure) return value ? AsyncStorage.setItem(TOKEN, value) : AsyncStorage.removeItem(TOKEN);
-  return value
+  if (!secure) {
+    sessionStorage.removeItem(TOKEN);
+    if (value && !remember) sessionStorage.setItem(TOKEN, value);
+    return value && remember ? AsyncStorage.setItem(TOKEN, value) : AsyncStorage.removeItem(TOKEN);
+  }
+  return value && remember
     ? SecureStore.setItemAsync(TOKEN, value, { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY })
     : SecureStore.deleteItemAsync(TOKEN);
 }

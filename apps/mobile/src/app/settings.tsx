@@ -1,22 +1,24 @@
 import type { LoginDevice, User } from '@medalert/shared';
-import { useEffect, useState } from 'react';
-import { Linking, Platform, Share } from 'react-native';
+import { useState } from 'react';
+import { Platform, Share } from 'react-native';
 import { api } from '../lib/api';
-import { askForExactAlarms, exactAlarmsAllowed, notificationsAllowed } from '../lib/reminders';
+import { useLock } from '../lib/lock';
+import { ReminderCard } from '../lib/reminder-card';
+import { sendTestNotification } from '../lib/reminders';
 import { useLoad, useSession } from '../lib/session';
-import { Button, Card, confirm, Field, H2, Loading, P, Problem, Row, Screen, Toggle, useAction, when } from '../lib/ui';
+import { Button, Card, confirm, Field, H2, Loading, P, PasswordField, Problem, Row, Screen, Toggle, useAction, when } from '../lib/ui';
 import { deviceTimeZone } from './sign-in';
 
 export default function Settings() {
   const { data: user, error, reload } = useLoad<User>('/me');
   const { data: devices, reload: reloadDevices } = useLoad<LoginDevice[]>('/auth/devices');
-  const { signOut, changed, version } = useSession();
+  const { signOut, changed } = useSession();
   const { busy, error: failed, run } = useAction();
   const [name, setName] = useState<string | null>(null);
   const [username, setUsername] = useState<string | null>(null);
-  const [phone, setPhone] = useState({ allowed: true, exact: true });
+  const lock = useLock();
+  const [pass, setPass] = useState({ open: false, current: '', next: '' });
   const [word, setWord] = useState('');
-  useEffect(() => { Promise.all([notificationsAllowed(), exactAlarmsAllowed()]).then(([allowed, exact]) => setPhone({ allowed: allowed !== false, exact }), () => {}); }, [version]);
   if (!user) return <Screen><Loading error={error} /></Screen>;
   const save = (p: Partial<User>) => run(async () => { await api('PATCH', '/me', p); await reload(); changed(); });
   const zone = deviceTimeZone();
@@ -42,11 +44,22 @@ export default function Settings() {
       </Card>
       <Card>
         <H2>Notifications</H2>
-        {!phone.allowed && <><P>Notifications are off for this phone.</P><Button label="Open phone settings" onPress={() => Linking.openSettings()} /></>}
-        {!phone.exact && <><P>Your phone may delay reminders by several minutes.</P><Button label="Allow on-time reminders" onPress={() => { askForExactAlarms().catch(() => {}); }} /></>}
+        <ReminderCard />
+        {Platform.OS !== 'web' && <Button kind="secondary" label="Ring a test reminder" onPress={() => run(sendTestNotification)} />}
         <Toggle label="Phone reminders" value={user.pushEnabled} onChange={(pushEnabled) => save({ pushEnabled })} />
         <Toggle label="Email me the last reminder" value={user.emailEnabled} onChange={(emailEnabled) => save({ emailEnabled })} />
         <Toggle label="Show medicine names in reminders" hint="Others may see them on your locked phone." value={user.showMedicationNames} onChange={(showMedicationNames) => save({ showMedicationNames })} />
+      </Card>
+      <Card>
+        <H2>Security</H2>
+        {lock.available
+          ? <Toggle label="Unlock with face or fingerprint" hint="Asks when you open the app or come back after a minute. SOS always stays reachable." value={lock.on} onChange={(on) => run(() => (on ? lock.turnOn(user.name) : lock.turnOff()))} />
+          : <P muted>To lock the app with your face or fingerprint, first set that up in this device's own settings.</P>}
+        {pass.open ? <>
+          {user.hasPassword && <PasswordField label="Current password" value={pass.current} onChangeText={(current) => setPass({ ...pass, current })} autoComplete="current-password" />}
+          <PasswordField label="New password" value={pass.next} onChangeText={(next) => setPass({ ...pass, next })} autoComplete="new-password" hint="At least 8 characters. Your other devices will be signed out." />
+          <Button label="Save password" busy={busy} disabled={pass.next.length < 8} onPress={() => run(async () => { await api('PUT', '/auth/password', { password: pass.next, current: pass.current }); setPass({ open: false, current: '', next: '' }); await Promise.all([reload(), reloadDevices()]); })} />
+        </> : <Button kind="secondary" label={user.hasPassword ? 'Change password' : 'Set a password'} onPress={() => setPass({ ...pass, open: true })} />}
       </Card>
       <Card>
         <H2>Privacy</H2>

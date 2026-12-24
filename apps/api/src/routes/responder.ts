@@ -13,7 +13,7 @@ import { loadProfile } from './me';
  */
 const styles = `
 *{box-sizing:border-box}body{margin:0;background:${k.sky};color:${k.text};font:18px/1.5 system-ui,sans-serif}
-main{max-width:560px;margin:0 auto;padding:20px}header{background:${k.navy};color:#fff;padding:14px 20px;font-weight:700}
+main{max-width:560px;margin:0 auto;padding:20px}header{background:${k.blueDark};color:#fff;padding:14px 20px;font-weight:700}
 h1{font-size:28px;line-height:1.25;margin:8px 0}section{background:#fff;border:1px solid ${k.border};border-radius:14px;padding:18px;margin:14px 0}
 h2{font-size:18px;margin:0 0 6px}p{margin:6px 0}.muted{color:${k.textMuted}}
 .btn{display:block;width:100%;text-align:center;text-decoration:none;font:700 19px system-ui,sans-serif;padding:17px;margin:10px 0;border-radius:12px;border:2px solid ${k.blue};background:${k.blue};color:#fff;cursor:pointer}

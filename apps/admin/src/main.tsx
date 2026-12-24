@@ -88,6 +88,7 @@ function UserDetail({ id, admin, back }: { id: string; admin: boolean; back: () 
   const { data: d, error, reload } = useData(`/admin/users/${id}`);
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState('');
+  const [code, setCode] = useState('');
   if (!d) return <Page title="User" error={error} tools={<button onClick={back}>Back to users</button>}><p /></Page>;
   const next = d.user.status === 'active' ? 'suspended' : 'active';
   const act = (path: string, body: object) => api('POST', `/admin/users/${id}/${path}`, body).then(() => { setReason(''); setProblem(''); reload(); }, (e) => setProblem(e.message));
@@ -99,6 +100,9 @@ function UserDetail({ id, admin, back }: { id: string; admin: boolean; back: () 
           <p className="muted">Medical information is not available to staff. Viewing this page is recorded.</p></section>
         {admin && <section className="panel"><h2>Actions</h2>
           <label>Role <select value={d.user.role} onChange={(e) => act('role', { role: e.target.value })}><option value="user">User</option><option value="support">Support</option><option value="admin">Admin</option></select></label>
+          {d.user.role === 'user' && d.user.email && (code
+            ? <div className="note">Reset code: <strong>{code}</strong>. It works once, for one hour. Give it to them yourself. In the app they choose Forgot password.</div>
+            : <button onClick={() => api('POST', `/admin/users/${id}/reset-code`).then((r) => { setCode(r.code); setProblem(''); }, (e) => setProblem(e.message))}>Make a password reset code</button>)}
           {next === 'suspended' && <div className="note">Suspending signs them out and stops their check-ins and reminders. Contact them first.</div>}
           <input aria-label="Reason" placeholder="Reason (required)" value={reason} onChange={(e) => setReason(e.target.value)} />
           <button className={next === 'suspended' ? 'danger' : 'main'} disabled={reason.trim().length < 5} onClick={() => act('status', { status: next, reason })}>{next === 'suspended' ? 'Suspend account' : 'Reactivate account'}</button></section>}
@@ -149,19 +153,90 @@ function Audit() {
   return <Page title="Staff activity" error={error}><section className="panel"><Table rows={data} empty="No activity." columns={[['When', (r) => when(r.at)], ['Staff member', (r) => r.actor || r.email], ['Action', (r) => words(r.action)], ['Target', (r) => r.target], ['Detail', (r) => r.detail]]} /></section></Page>;
 }
 
+interface Field { key: string; label: string; secret: boolean }
+interface Provider { kind: string; name: string; channel: 'sms' | 'email'; help: string; fields: Field[]; connected: { hint: string; sender: string | null; active: boolean; note: string } | null }
+interface Sender { value: string; label: string; usable: boolean; note: string }
+
+function Providers({ hasPassword }: { hasPassword: boolean }) {
+  const { data, error, reload } = useData<Provider[]>('/admin/providers');
+  const group = (title: string, about: string, channel: string) => (
+    <section className="stack"><div><h2>{title}</h2><p className="muted">{about}</p></div>
+      <div className="two">{data?.filter((p) => p.channel === channel).map((p) => <ProviderCard key={p.kind} p={p} reload={reload} hasPassword={hasPassword} />)}</div></section>
+  );
+  return (
+    <Page title="Providers" error={error}>
+      {group('Text messages', 'Used for alerts to contacts. One number sends at a time. The provider bills you for each text.', 'sms')}
+      {group('Email', 'Used for alerts, sign-up codes and forgotten passwords.', 'email')}
+      <p className="muted">Keys are encrypted and never shown again. Only administrators can see this page, and every change is recorded in Staff activity. A change can take 30 seconds to reach every part of the system.</p>
+    </Page>
+  );
+}
+function ProviderCard({ p, reload, hasPassword }: { p: Provider; reload: () => void; hasPassword: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [password, setPassword] = useState('');
+  const [senders, setSenders] = useState<Sender[] | null>(null);
+  const [to, setTo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ good: boolean; text: string } | null>(null);
+  const run = async (work: () => Promise<string | void>) => {
+    setBusy(true); setMessage(null);
+    try { const text = await work(); if (text) setMessage({ good: true, text }); } catch (e) { setMessage({ good: false, text: (e as Error).message }); } finally { setBusy(false); }
+  };
+  const path = `/admin/providers/${p.kind}`;
+  const on = p.connected;
+  const kind = p.channel === 'sms' ? 'number' : 'address';
+  const confirm = hasPassword && <label>Your dashboard password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>;
+  const connect = (e: FormEvent) => {
+    e.preventDefault();
+    run(async () => {
+      const r = await api('POST', path, { fields, password }) as { senders: Sender[] };
+      setSenders(r.senders); setOpen(false); setFields({}); setPassword(''); reload();
+      const usable = r.senders.filter((s) => s.usable).length;
+      return usable === 0 ? `Connected, but there is no ${kind} on this account that can send yet.` : usable === 1 ? 'Connected and ready.' : `Connected. Choose the ${kind} to send from.`;
+    });
+  };
+  const choose = (sender: string) => run(async () => { await api('POST', `${path}/sender`, { sender }); reload(); return `Messages now come from ${sender}.`; });
+  return (
+    <section className="panel">
+      <div className="bar"><h2 style={{ marginRight: 'auto' }}>{p.name}</h2><span className={`state ${on?.active ? 'good' : 'muted'}`}>{on?.active ? 'In use' : on ? 'Connected, not in use' : 'Not connected'}</span></div>
+      {on && <div>Sends from: <strong>{on.sender ?? `no ${kind} chosen`}</strong><br /><span className="muted">Key ending in {on.hint}</span></div>}
+      {on?.note && <div className="note">{on.note}</div>}
+      {on && (senders
+        ? <div className="senders">{senders.length ? senders.map((s) => (
+            <div className="bar" key={s.value}><span style={{ marginRight: 'auto' }}>{s.label}{s.note && <span className="muted">. {s.note}</span>}</span>
+              {s.value === on.sender && on.active ? <span className="state good">In use</span> : <button disabled={busy || !s.usable} onClick={() => choose(s.value)}>Use this {kind}</button>}</div>
+          )) : <p className="muted">Nothing found on this account.</p>}</div>
+        : <button disabled={busy} onClick={() => run(async () => { setSenders((await api('GET', `${path}/senders`) as { senders: Sender[] }).senders); })}>Show my {kind === 'number' ? 'numbers' : 'addresses'}</button>)}
+      {on?.sender && <form className="bar" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('POST', `${path}/test`, { to }); return 'Sent. Check that it arrived.'; }); }}>
+        <input style={{ flex: 1 }} required aria-label="Send a test to" placeholder={p.channel === 'sms' ? 'Mobile number, with country code' : 'Email address'} value={to} onChange={(e) => setTo(e.target.value)} /><button disabled={busy}>Send a test</button></form>}
+      {message && <div className={message.good ? 'okay' : 'error'} role="status">{message.text}</div>}
+      {open ? <form className="fields" onSubmit={connect}><p className="muted">{p.help}</p>
+          {p.fields.map((f) => <label key={f.key}>{f.label}<input required autoComplete="off" spellCheck={false} type={f.secret ? 'password' : 'text'} value={fields[f.key] ?? ''} onChange={(e) => setFields({ ...fields, [f.key]: e.target.value.trim() })} /></label>)}
+          {confirm}
+          <div className="bar"><button className="main" disabled={busy}>{busy ? 'Checking' : 'Connect'}</button><button type="button" onClick={() => setOpen(false)}>Cancel</button>
+            {on && <button type="button" className="danger" disabled={busy} onClick={() => run(async () => { await api('POST', `${path}/disconnect`, { password }); setSenders(null); setOpen(false); reload(); return 'Disconnected.'; })}>Disconnect</button>}</div></form>
+        : <button className={on ? '' : 'main'} onClick={() => setOpen(true)}>{on ? 'Change key or disconnect' : `Connect ${p.name}`}</button>}
+    </section>
+  );
+}
+
 function Login({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
-  const [sent, setSent] = useState<{ devCode?: string; useTestCode?: boolean } | null>(null);
+  const [secret, setSecret] = useState('');
+  const [step, setStep] = useState<'password' | 'ask' | 'code'>('password');
+  const [sent, setSent] = useState<{ devCode?: string; fixedCode?: boolean }>({});
   const [error, setError] = useState('');
+  const go = (next: typeof step) => { setStep(next); setSecret(''); setError(''); };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
     try {
-      if (!sent) { setSent(await api('POST', '/auth/code', { destination: email })); return; }
+      if (step === 'ask') { setSent(await api('POST', '/auth/code', { destination: email })); go('code'); return; }
       const installId = localStorage.getItem('install') ?? crypto.randomUUID();
       localStorage.setItem('install', installId);
-      const r = await api('POST', '/auth/verify', { destination: email, code, installId, deviceName: 'Staff dashboard', platform: 'web' });
+      const device = { installId, deviceName: 'Staff dashboard', platform: 'web', remember: false };
+      const r = await (step === 'code' ? api('POST', '/auth/verify', { destination: email, code: secret, ...device }) : api('POST', '/auth/sign-in', { email, password: secret, ...device }));
       if (!r.token) throw new Error('This account is signed in on 5 devices. Remove one in the app first.');
       token.set(r.token);
       onDone();
@@ -169,16 +244,30 @@ function Login({ onDone }: { onDone: () => void }) {
   };
   return (
     <form className="panel login" onSubmit={submit}><h1>MED ALERT Staff</h1>
-      <label>Work email<input type="email" required value={email} disabled={!!sent} onChange={(e) => setEmail(e.target.value)} /></label>
-      {sent && <label>{sent.useTestCode ? 'Test code' : '6-digit code'}<input inputMode="numeric" autoFocus required value={code} onChange={(e) => setCode(e.target.value)} /></label>}
-      {sent?.devCode && <div className="note">Test mode. Your code is {sent.devCode}.</div>}
+      <label>Work email<input type="email" autoComplete="username" required value={email} disabled={step === 'code'} onChange={(e) => setEmail(e.target.value)} /></label>
+      {step === 'password' && <label>Password<input type="password" autoComplete="current-password" required value={secret} onChange={(e) => setSecret(e.target.value)} /></label>}
+      {step === 'code' && <label>{sent.fixedCode ? 'Your administrator code' : '6-digit code'}<input inputMode="numeric" autoFocus required value={secret} onChange={(e) => setSecret(e.target.value)} /></label>}
+      {sent.devCode && step === 'code' && <div className="note">No message was sent. Your code is {sent.devCode}.</div>}
       {error && <div className="error" role="alert">{error}</div>}
-      <button className="main">{sent ? 'Sign in' : 'Continue'}</button></form>
+      <button className="main">{step === 'ask' ? 'Continue' : 'Sign in'}</button>
+      <button type="button" onClick={() => go(step === 'password' ? 'ask' : 'password')}>{step === 'password' ? 'Sign in with a code instead' : 'Use my password'}</button></form>
+  );
+}
+
+function SetPassword({ onDone }: { onDone: () => void }) {
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  return (
+    <form className="panel login" onSubmit={(e) => { e.preventDefault(); api('PUT', '/auth/password', { password }).then(onDone, (x) => setError(x.message)); }}><h1>Choose a password</h1>
+      <p className="muted">Use it to sign in from now on, here and in the app. At least 8 characters.</p>
+      <label>New password<input type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+      {error && <div className="error" role="alert">{error}</div>}
+      <button className="main">Save password</button></form>
   );
 }
 
 function App() {
-  const [me, setMe] = useState<{ role: string } | null | undefined>(undefined);
+  const [me, setMe] = useState<{ role: string; hasPassword: boolean } | null | undefined>(undefined);
   const [page, setPage] = useState('Overview');
   const load = useCallback(() => { if (!token.get()) return setMe(null); api('GET', '/me').then(setMe, () => setMe(null)); }, []);
   useEffect(load, [load]);
@@ -186,9 +275,10 @@ function App() {
   if (!me) return <Login onDone={load} />;
   const signOut = () => api('POST', '/auth/sign-out').finally(() => { token.set(null); setMe(null); });
   if (me.role === 'user') return <div className="panel login"><h1>No access</h1><p>This account is not a staff account.</p><button onClick={signOut}>Sign out</button></div>;
+  if (!me.hasPassword) return <SetPassword onDone={load} />;
   const admin = me.role === 'admin';
   const pages: Record<string, ReactNode> = {
-    Overview: <Overview />, 'SOS events': <Sos />, 'Check-ins': <Checkins />, Messages: <Messages />, Users: <Users admin={admin} />, Devices: <Models admin={admin} />, Support: <Support />, ...(admin ? { 'Staff activity': <Audit /> } : {}),
+    Overview: <Overview />, 'SOS events': <Sos />, 'Check-ins': <Checkins />, Messages: <Messages />, Users: <Users admin={admin} />, Devices: <Models admin={admin} />, Support: <Support />, ...(admin ? { Providers: <Providers hasPassword={me.hasPassword} />, 'Staff activity': <Audit /> } : {}),
   };
   return <div className="shell"><nav aria-label="Sections"><strong>MED ALERT Staff</strong>{Object.keys(pages).map((p) => <button key={p} aria-current={p === page ? 'page' : undefined} onClick={() => setPage(p)}>{p}</button>)}<button onClick={signOut}>Sign out</button></nav><main>{pages[page]}</main></div>;
 }

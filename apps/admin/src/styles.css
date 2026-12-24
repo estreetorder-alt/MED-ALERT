@@ -1,4 +1,4 @@
-:root { --navy: #12325b; --blue: #1d5fbf; --blue-soft: #e8f0fb; --sky: #f5f8fd; --muted: #4a6285; --line: #cfdcee; --green: #1b7a4b; --amber: #8f5600; --amber-mark: #d98a1f; --red: #c3282d; }
+:root { --navy: #0b3f70; --blue: #006dbb; --bright: #0a93eb; --blue-soft: #ddf2ff; --sky: #f2faff; --muted: #3f6484; --line: #bfdff5; --green: #1b7a4b; --amber: #8f5600; --amber-mark: #d98a1f; --red: #c3282d; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--sky); color: var(--navy); font: 15px/1.5 'Public Sans Variable', system-ui, sans-serif; }
 h1 { font-size: 24px; margin: 0; } h2 { font-size: 17px; margin: 0; }
@@ -6,10 +6,10 @@ button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; border: 1px solid var(--blue); background: #fff; color: var(--blue); border-radius: 8px; padding: 7px 14px; font-weight: 600; }
 button.main { background: var(--blue); color: #fff; } button.danger { border-color: var(--red); color: var(--red); } button:disabled { opacity: .5; cursor: default; }
 input, select { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 8px 12px; }
-:focus-visible { outline: 3px solid #8db4ea; outline-offset: 1px; }
+:focus-visible { outline: 3px solid #7cc9fa; outline-offset: 1px; }
 .shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
-nav { background: var(--navy); color: #fff; padding: 20px 12px; display: flex; flex-direction: column; gap: 2px; }
-nav strong { padding: 0 12px 16px; font-size: 18px; } nav button { border: 0; background: none; color: #dbe7f7; text-align: left; font-weight: 500; }
+nav { background: var(--blue); color: #fff; padding: 20px 12px; display: flex; flex-direction: column; gap: 2px; }
+nav strong { padding: 0 12px 16px; font-size: 18px; } nav button { border: 0; background: none; color: #fff; text-align: left; font-weight: 500; }
 nav button[aria-current] { background: #fff; color: var(--navy); font-weight: 700; } nav button:last-child { margin-top: auto; }
 main { padding: 28px; display: grid; gap: 20px; align-content: start; max-width: 1280px; }
 .bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; } .bar h1 { margin-right: auto; }
@@ -24,6 +24,10 @@ tr.link { cursor: pointer; } tr.link:hover { background: var(--sky); }
 .note { background: #fdf1dc; border: 1px solid var(--amber); border-radius: 10px; padding: 12px 16px; } .error { background: #fcebeb; border: 1px solid var(--red); border-radius: 10px; padding: 12px 16px; }
 .login { max-width: 380px; margin: 12vh auto; } .login input { width: 100%; } .login label { display: grid; gap: 6px; font-weight: 600; }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; } .legend i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; margin-right: 6px; }
-.chart { position: relative; } .chart text { fill: var(--muted); font-size: 12px; } .tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 13px; transform: translate(-50%, -100%); white-space: nowrap; box-shadow: 0 4px 14px #12325b26; }
+.chart { position: relative; } .chart text { fill: var(--muted); font-size: 12px; } .tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 13px; transform: translate(-50%, -100%); white-space: nowrap; box-shadow: 0 4px 14px #0b3f7026; }
 summary { cursor: pointer; color: var(--blue); font-weight: 600; }
 @media (max-width: 800px) { .shell { grid-template-columns: minmax(0, 1fr); } nav { flex-direction: row; overflow-x: auto; padding: 10px; } nav strong { display: none; } nav button { white-space: nowrap; } nav button:last-child { margin: 0; } main { padding: 16px; } }
+.stack { display: grid; gap: 14px; } .stack p { margin: 2px 0 0; }
+.fields { display: grid; gap: 12px; } .fields p { margin: 0; } .fields label { display: grid; gap: 5px; font-weight: 600; }
+.senders { display: grid; gap: 8px; max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.okay { background: #e5f4ec; border: 1px solid var(--green); border-radius: 10px; padding: 12px 16px; }

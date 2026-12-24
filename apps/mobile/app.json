@@ -3,7 +3,7 @@
     "name": "MED ALERT",
     "slug": "med-alert",
     "scheme": "medalert",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -18,7 +18,7 @@
       "package": "com.medalert.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-foreground.png",
-        "backgroundColor": "#1D5FBF"
+        "backgroundColor": "#0A93EB"
       },
       "permissions": [
         "android.permission.SCHEDULE_EXACT_ALARM",
@@ -29,7 +29,8 @@
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE"
-      ]
+      ],
+      "versionCode": 2
     },
     "web": {
       "favicon": "./assets/icon.png",
@@ -42,10 +43,16 @@
       "expo-localization",
       "expo-status-bar",
       [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Face ID keeps your health information private when someone else holds your phone."
+        }
+      ],
+      [
         "expo-notifications",
         {
           "icon": "./assets/notification.png",
-          "color": "#1D5FBF"
+          "color": "#0A93EB"
         }
       ],
       [

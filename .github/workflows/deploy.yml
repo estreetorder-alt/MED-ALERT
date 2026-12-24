@@ -19,10 +19,4 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
           TEST_CODE: ${{ secrets.TEST_CODE }}
-          TEST_EMAILS: ${{ secrets.TEST_EMAILS }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
-          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
-          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
-          TWILIO_FROM: ${{ secrets.TWILIO_FROM }}
           DATA_KEY: ${{ secrets.DATA_KEY }}

@@ -168,7 +168,7 @@ function Active({ sos, setSos, onClose }: { sos: SosEvent | null; setSos: (s: So
           {sos.recipients.map((r, i) => (
             <View key={i}>{i > 0 && <Divider />}
               <Row icon={r.status === 'responding' ? 'walk' : r.status === 'failed' ? 'alert-circle' : 'person'} tint={r.status === 'failed' ? k.red : r.status === 'responding' ? k.green : undefined}
-                title={r.contactName} detail={`${STATUS[r.status]}${r.problem ? `. ${r.problem}` : ''}`} />
+                title={r.contactName} detail={r.status === 'created' && r.problem ? r.problem : `${STATUS[r.status]}${r.problem ? `. ${r.problem}` : ''}`} />
             </View>
           ))}
         </Card>

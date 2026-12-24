@@ -2,11 +2,15 @@ import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, 
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { api, ApiError, cache, clearPending, flushAnswers, getToken, setSignedOutHandler, setToken } from './api';
-import { clearPhoneReminders, syncPhone } from './reminders';
+import { dropBrowserPush, startServiceWorker } from './browser';
+import { clearPhoneReminders, ringNewAlerts, syncPhone } from './reminders';
 
 interface Session {
   status: 'loading' | 'out' | 'in';
-  signIn: (token: string) => Promise<void>;
+  signIn: (token: string, remember?: boolean, fresh?: boolean) => Promise<void>;
+  /** Just signed up, so the first questions come before Home. */
+  fresh: boolean;
+  setUp: () => void;
   signOut: () => Promise<void>;
   /** Changes whenever data may be stale; screens reload on it. */
   version: number;
@@ -19,6 +23,7 @@ export const useSession = () => use(Context);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Session['status']>('loading');
   const [version, setVersion] = useState(0);
+  const [fresh, setFresh] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!(await getToken())) return;
@@ -30,22 +35,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
   const leave = useCallback(async () => {
     setStatus('out');
-    await Promise.all([setToken(null), cache.clear(), clearPending(), clearPhoneReminders()]);
+    await Promise.all([setToken(null), cache.clear(), clearPending(), clearPhoneReminders(), dropBrowserPush().catch(() => {})]);
   }, []);
 
   useEffect(() => {
     setSignedOutHandler(leave);
-    getToken().then((t) => { setStatus(t ? 'in' : 'out'); if (t) refresh(); });
+    getToken().then((t) => { setStatus(t ? 'in' : 'out'); if (t) refresh(); else clearPhoneReminders(); });
+    startServiceWorker(refresh);
     const app = AppState.addEventListener('change', (s) => { if (s === 'active') refresh(); });
-    const timer = setInterval(() => { flushAnswers().then((sent) => { if (sent) setVersion((v) => v + 1); }); }, 20_000);
+    const timer = setInterval(() => {
+      flushAnswers().then((sent) => { if (sent) setVersion((v) => v + 1); });
+      if (AppState.currentState === 'active') ringNewAlerts().catch(() => {});
+    }, 20_000);
     return () => { app.remove(); clearInterval(timer); };
   }, [leave, refresh]);
 
   const value = useMemo<Session>(() => ({
-    status, version, changed: refresh,
-    signIn: async (t) => { await setToken(t); setStatus('in'); },
+    status, version, fresh, changed: refresh, setUp: () => setFresh(false),
+    signIn: async (t, remember, isNew = false) => { await setToken(t, remember); setFresh(isNew); setStatus('in'); },
     signOut: async () => { await api('POST', '/auth/sign-out').catch(() => {}); await leave(); },
-  }), [status, version, refresh, leave]);
+  }), [status, version, fresh, refresh, leave]);
   return <Context value={value}>{children}</Context>;
 }
 

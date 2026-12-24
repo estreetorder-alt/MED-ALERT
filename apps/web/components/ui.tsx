@@ -1,10 +1,10 @@
+import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { APP_URL } from '../app/config';
 
 export const Head = ({ title, lead }: { title: string; lead: string }) => <div className="page"><div className="wrap"><h1>{title}</h1><p className="lead">{lead}</p></div></div>;
 export const Phone = ({ src, alt }: { src: string; alt: string }) => <div className="phone"><img src={`/shots/${src}.jpg`} alt={alt} width={824} height={1784} /></div>;
 export const Start = ({ title = 'Set it up in a few minutes', text = 'Add your name, one person to contact and a time to check in. You can change everything later.' }: { title?: string; text?: string }) => (
-  <section className="deep"><div className="wrap stack"><h2>{title}</h2><p className="lead">{text}</p><div className="row"><a className="btn alt" href={APP_URL}>Open the app</a></div></div></section>
+  <section className="deep"><div className="wrap stack"><h2>{title}</h2><p className="lead">{text}</p><div className="row"><Link className="btn alt" href="/download/">Get the app</Link></div></div></section>
 );
 export const Body = ({ children }: { children: ReactNode }) => <section><div className="wrap prose">{children}</div></section>;
 /** Real default timing: three reminders, 15 minutes apart, then the first contact. */

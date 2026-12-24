@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 const SERIES = [
-  { key: 'ok', label: 'Answered', color: '#1d5fbf' },
+  { key: 'ok', label: 'Answered', color: '#0a93eb' },
   { key: 'late', label: 'Answered late', color: '#d98a1f' },
   { key: 'missed', label: 'Missed or asked for help', color: '#c3282d' },
 ] as const;
@@ -29,14 +29,14 @@ export function CheckinChart({ rows }: { rows: { day: string; status: string; n:
       <div className="legend">{SERIES.map((s) => <span key={s.key}><i style={{ background: s.color }} />{s.label}</span>)}</div>
       <div className="chart">
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Check-ins per day by outcome. The table below has the numbers." width="100%">
-          {Array.from({ length: max / step + 1 }, (_, i) => i * step).map((v) => <g key={v}><line x1={L} x2={W} y1={y(v)} y2={y(v)} stroke="#cfdcee" /><text x={L - 8} y={y(v) + 4} textAnchor="end">{v.toLocaleString()}</text></g>)}
+          {Array.from({ length: max / step + 1 }, (_, i) => i * step).map((v) => <g key={v}><line x1={L} x2={W} y1={y(v)} y2={y(v)} stroke="#bfdff5" /><text x={L - 8} y={y(v) + 4} textAnchor="end">{v.toLocaleString()}</text></g>)}
           {days.map((d, i) => {
             const x = L + i * band + (band - 22) / 2;
             const last = [...SERIES].reverse().find((s) => d[s.key])?.key;
             let base = 0;
             return (
               <g key={d.day} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
-                <rect x={L + i * band} y={0} width={band} height={H - B} fill={hover === i ? '#e8f0fb' : 'transparent'} />
+                <rect x={L + i * band} y={0} width={band} height={H - B} fill={hover === i ? '#ddf2ff' : 'transparent'} />
                 {SERIES.map((s) => {
                   if (!d[s.key]) return null;
                   const bottom = y(base) - (base ? 2 : 0);

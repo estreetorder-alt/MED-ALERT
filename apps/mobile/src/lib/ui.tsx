@@ -54,6 +54,18 @@ export function Field({ label, hint, ...input }: { label: string; hint?: string 
   );
 }
 
+export function PasswordField(props: Omit<ComponentProps<typeof Field>, 'secureTextEntry'>) {
+  const [show, setShow] = useState(false);
+  return (
+    <View style={{ gap: 8 }}>
+      <Field {...props} secureTextEntry={!show} autoCapitalize="none" autoCorrect={false} />
+      <Pressable accessibilityRole="button" accessibilityLabel={show ? 'Hide password' : 'Show password'} onPress={() => setShow(!show)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, alignSelf: 'flex-start' }}>
+        <Icon name={show ? 'eye-off-outline' : 'eye-outline'} color={k.blueDark} size={22} /><Text style={{ fontSize: 17, fontWeight: '600', color: k.blueDark }}>{show ? 'Hide password' : 'Show password'}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 export function Toggle({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
     <View style={s.row}>
@@ -73,7 +85,7 @@ export function Choice<T extends string | number>({ label, options, value, onCha
           const on = o.value === value;
           return (
             <Pressable key={String(o.value)} accessibilityRole="radio" accessibilityLabel={`${label}: ${o.label}`} accessibilityState={{ checked: on }} onPress={() => onChange(o.value)}
-              style={[s.chip, on && { backgroundColor: k.blue, borderColor: k.blue }]}>
+              style={[s.chip, on && { backgroundColor: k.blueDark, borderColor: k.blueDark }]}>
               <Text style={[s.chipText, on && { color: k.white }]}>{o.label}</Text>
             </Pressable>
           );
@@ -115,7 +127,7 @@ export function Days({ value, onChange }: { value: number; onChange: (mask: numb
           const on = (value & (1 << i)) !== 0;
           return (
             <Pressable key={i} accessibilityRole="checkbox" accessibilityLabel={DAY_FULL[i]} accessibilityState={{ checked: on }} onPress={() => onChange(value ^ (1 << i))}
-              style={[s.day, on && { backgroundColor: k.blue, borderColor: k.blue }]}>
+              style={[s.day, on && { backgroundColor: k.blueDark, borderColor: k.blueDark }]}>
               <Text style={[s.chipText, on && { color: k.white }]}>{d}</Text>
             </Pressable>
           );
@@ -160,7 +172,7 @@ export function useAction() {
     setError(null);
     try { await work(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
-  return { busy, error, run };
+  return { busy, error, run, clear: () => setError(null) };
 }
 
 export function confirm(title: string, message: string, action: string, onYes: () => void) {
@@ -196,6 +208,6 @@ export const s = StyleSheet.create({
   chip: { minHeight: 50, paddingHorizontal: 16, justifyContent: 'center', borderRadius: 12, borderWidth: 2, borderColor: k.border, backgroundColor: k.white },
   chipText: { fontSize: 17, fontWeight: '600', color: k.text, textAlign: 'center' },
   day: { flex: 1, height: 50, justifyContent: 'center', borderRadius: 12, borderWidth: 2, borderColor: k.border, backgroundColor: k.white },
-  time: { fontSize: 42, fontWeight: '700', color: k.blue, textAlign: 'center' },
+  time: { fontSize: 42, fontWeight: '700', color: k.blueDark, textAlign: 'center' },
   step: { flex: 1, minHeight: 54, justifyContent: 'center', borderRadius: 12, borderWidth: 2, borderColor: k.border, backgroundColor: k.white },
 });

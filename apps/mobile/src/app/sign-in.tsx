@@ -4,61 +4,113 @@ import { getCalendars } from 'expo-localization';
 import { useState } from 'react';
 import { Image, Platform, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { api, installId } from '../lib/api';
+import { api, ApiError, installId, setToken } from '../lib/api';
+import { needsHomeScreen } from '../lib/browser';
+import { HomeScreenSteps } from '../lib/reminder-card';
 import { useSession } from '../lib/session';
-import { Button, Card, Field, H1, P, Problem, Row, Screen, useAction, when } from '../lib/ui';
+import { Button, Card, Field, H1, H2, P, PasswordField, Problem, Row, Screen, Toggle, useAction, when } from '../lib/ui';
 
 export const deviceTimeZone = () => getCalendars()[0]?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 const deviceName = () => (Platform.OS === 'web' ? 'Web browser' : Device.deviceName ?? Device.modelName ?? 'Phone');
 
+type Step = 'in' | 'up' | 'forgot' | 'code' | 'password' | 'devices';
+interface Reply { token?: string; devices?: LoginDevice[]; needCode?: boolean; devCode?: string }
+type Request = { path: string; body: Record<string, unknown>; then: 'open' | 'password' };
+
 export default function SignIn() {
   const { signIn } = useSession();
-  const { busy, error, run } = useAction();
-  const [destination, setDestination] = useState('');
+  const { busy, error, run, clear } = useAction();
+  const [step, setStep] = useState<Step>('in');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(true);
   const [code, setCode] = useState('');
-  const [step, setStep] = useState<'who' | 'code' | 'devices'>('who');
+  const [codeInfo, setCodeInfo] = useState({ text: '', signingUp: false });
   const [devices, setDevices] = useState<LoginDevice[]>([]);
-  const [testCode, setTestCode] = useState<string | null>(null);
-  const [invited, setInvited] = useState(false);
+  const [last, setLast] = useState<Request | null>(null);
+  const [token, keepToken] = useState('');
+  const go = (s: Step) => { clear(); setStep(s); };
 
-  const ask = () => run(async () => {
-    const r = await api<{ devCode?: string; useTestCode?: boolean }>('POST', '/auth/code', { destination });
-    setTestCode(r.devCode ?? null);
-    setInvited(!!r.useTestCode);
+  /** Every way in ends here: open the app, or first ask which old device to sign out. */
+  const send = async (r: Request, replaceDeviceId?: string) => {
+    const reply = await api<Reply>('POST', r.path, { ...r.body, remember, installId: await installId(), deviceName: deviceName(), platform: Platform.OS, timeZone: deviceTimeZone(), replaceDeviceId });
+    if (reply.devices) { setLast(r); setDevices(reply.devices); go('devices'); return; }
+    if (reply.needCode) { setCode(''); setCodeInfo({ text: `We sent a 6-digit code to ${email.trim()}.`, signingUp: true }); go('code'); return; }
+    if (r.then === 'password') { keepToken(reply.token!); setPassword(''); go('password'); return; }
+    await signIn(reply.token!, remember, r.path === '/auth/sign-up');
+  };
+  const enter = () => run(() => send({ path: '/auth/sign-in', body: { email, password }, then: 'open' }));
+  const create = (withCode?: string) => run(() => send({ path: '/auth/sign-up', body: { name, email, password, ...(withCode ? { code: withCode } : {}) }, then: 'open' }));
+  const askCode = () => run(async () => {
+    let text = `We sent a 6-digit code to ${email.trim()}.`;
+    try {
+      const r = await api<{ devCode?: string; fixedCode?: boolean }>('POST', '/auth/code', { destination: email });
+      if (r.fixedCode) text = 'Enter your administrator code.';
+      if (r.devCode) text = `No message was sent. Your code is ${r.devCode}.`;
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== 'channel_unavailable') throw e;
+      text = `${e.message} Ask the person who manages ${APP_NAME} for a reset code, then enter it here.`;
+    }
     setCode('');
-    setStep('code');
+    setCodeInfo({ text, signingUp: false });
+    go('code');
   });
-  const verify = (replaceDeviceId?: string) => run(async () => {
-    const r = await api<{ token?: string; devices?: LoginDevice[] }>('POST', '/auth/verify', {
-      destination, code, installId: await installId(), deviceName: deviceName(), platform: Platform.OS, timeZone: deviceTimeZone(), replaceDeviceId,
-    });
-    if (r.token) await signIn(r.token);
-    else { setDevices(r.devices ?? []); setStep('devices'); }
-  });
+  const isPhone = !email.includes('@');
+  const useCode = () => (codeInfo.signingUp ? create(code) : run(() => send({ path: '/auth/verify', body: { destination: email, code }, then: isPhone ? 'open' : 'password' })));
+  const savePassword = () => run(async () => { await setToken(token, remember); await api('PUT', '/auth/password', { password }); await signIn(token, remember); });
 
+  const Remember = <Toggle label="Remember me" hint="Keep this on so reminders and alerts work when the app is closed." value={remember} onChange={setRemember} />;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: k.sky }}>
       <Screen>
-        <View style={{ alignItems: 'center', gap: 10, marginVertical: 18 }}>
-          <Image source={require('../../assets/icon.png')} style={{ width: 88, height: 88, borderRadius: 20 }} accessibilityIgnoresInvertColors />
+        <View style={{ alignItems: 'center', gap: 10, marginVertical: 14 }}>
+          <Image source={require('../../assets/icon.png')} style={{ width: 84, height: 84, borderRadius: 20 }} accessibilityIgnoresInvertColors />
           <Text style={{ fontSize: 28, fontWeight: '800', color: k.navy }}>{APP_NAME}</Text>
         </View>
-        {step === 'who' && <>
-          <H1>Sign in or create an account</H1>
-          <P>We will send you a code. There is no password to remember.</P>
-          <Field label="Email or phone number" value={destination} onChangeText={setDestination} autoCapitalize="none" autoCorrect={false} inputMode="email" autoComplete="email" onSubmitEditing={ask} />
+        {(step === 'in' || step === 'up') && needsHomeScreen() && <Card tone="blue"><H2>On an iPhone, start here</H2><HomeScreenSteps /></Card>}
+        {step === 'in' && <>
+          <H1>Sign in</H1>
+          <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} inputMode="email" autoComplete="email" />
+          <PasswordField label="Password" value={password} onChangeText={setPassword} autoComplete="current-password" onSubmitEditing={enter} />
+          {Remember}
           <Problem text={error} />
-          <Button label="Continue" busy={busy} disabled={!destination.trim()} onPress={ask} />
+          <Button label="Sign in" busy={busy} disabled={!email.trim() || !password} onPress={enter} />
+          <Button kind="secondary" label="Create an account" disabled={busy} onPress={() => go('up')} />
+          <Button kind="secondary" label="Forgot password" disabled={busy} onPress={() => go('forgot')} />
+        </>}
+        {step === 'up' && <>
+          <H1>Create your account</H1>
+          <Field label="Full name" value={name} onChangeText={setName} autoComplete="name" hint="Your emergency contacts will see this name." />
+          <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} inputMode="email" autoComplete="email" />
+          <PasswordField label="Password" value={password} onChangeText={setPassword} autoComplete="new-password" hint="At least 8 characters. A few words are easier to remember." />
+          {Remember}
+          <Problem text={error} />
+          <Button label="Create account" busy={busy} disabled={!name.trim() || !email.trim() || password.length < 8} onPress={() => create()} />
+          <Button kind="secondary" label="I already have an account" disabled={busy} onPress={() => go('in')} />
+        </>}
+        {step === 'forgot' && <>
+          <H1>Forgot your password?</H1>
+          <P>Enter your email. You will use a code to choose a new password.</P>
+          <Field label="Email or phone number" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} inputMode="email" autoComplete="email" onSubmitEditing={askCode} />
+          <Problem text={error} />
+          <Button label="Continue" busy={busy} disabled={!email.trim()} onPress={askCode} />
+          <Button kind="secondary" label="Back to sign in" disabled={busy} onPress={() => go('in')} />
         </>}
         {step === 'code' && <>
           <H1>Enter your code</H1>
-          <P>{invited ? 'This is a test version, so no message was sent. Enter the test code you were given.' : `We sent a code to ${destination}.`}</P>
-          {testCode && <Card tone="amber"><P bold>Test mode</P><P>No message was sent. Your code is {testCode}.</P></Card>}
-          <Field label={invited ? 'Test code' : '6-digit code'} value={code} onChangeText={(t) => setCode(t.replace(/\D/g, ''))} inputMode="numeric" maxLength={invited ? 12 : 6} autoComplete="one-time-code" textContentType="oneTimeCode" onSubmitEditing={() => verify()} />
+          <P>{codeInfo.text}</P>
+          <Field label="Code" value={code} onChangeText={(t) => setCode(t.replace(/\D/g, ''))} inputMode="numeric" maxLength={12} autoComplete="one-time-code" textContentType="oneTimeCode" onSubmitEditing={useCode} />
           <Problem text={error} />
-          <Button label="Continue" busy={busy} disabled={invited ? code.length < 8 : code.length !== 6} onPress={() => verify()} />
-          {!invited && <Button kind="secondary" label="Send a new code" disabled={busy} onPress={ask} />}
-          <Button kind="secondary" label="Use a different email or phone" disabled={busy} onPress={() => setStep('who')} />
+          <Button label="Continue" busy={busy} disabled={code.length < 6} onPress={useCode} />
+          <Button kind="secondary" label="Go back" disabled={busy} onPress={() => go(codeInfo.signingUp ? 'up' : 'forgot')} />
+        </>}
+        {step === 'password' && <>
+          <H1>Choose a new password</H1>
+          <P>Your other devices will be signed out.</P>
+          <PasswordField label="New password" value={password} onChangeText={setPassword} autoComplete="new-password" hint="At least 8 characters. A few words are easier to remember." onSubmitEditing={savePassword} />
+          <Problem text={error} />
+          <Button label="Save and continue" busy={busy} disabled={password.length < 8} onPress={savePassword} />
         </>}
         {step === 'devices' && <>
           <H1>You are signed in on 5 devices</H1>
@@ -66,7 +118,7 @@ export default function SignIn() {
           <Problem text={error} />
           {devices.map((d) => (
             <Card key={d.id}><Row icon={d.platform === 'web' ? 'desktop-outline' : 'phone-portrait-outline'} title={d.name} detail={`Last used ${when(d.lastSeenAt)}`} />
-              <Button kind="secondary" label={`Sign out ${d.name}`} disabled={busy} onPress={() => verify(d.id)} /></Card>
+              <Button kind="secondary" label={`Sign out ${d.name}`} disabled={busy} onPress={() => run(() => send(last!, d.id))} /></Card>
           ))}
         </>}
       </Screen>

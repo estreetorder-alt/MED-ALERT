@@ -1,5 +1,7 @@
-import { EMERGENCY_NUMBER, type Checkin, type Home } from '@medalert/shared';
+import { colors, EMERGENCY_NUMBER, type Checkin, type Home } from '@medalert/shared';
 import { Redirect, router } from 'expo-router';
+import { ReminderCard } from '../../lib/reminder-card';
+import { silenceCheckin } from '../../lib/reminders';
 import { useEffect, useState } from 'react';
 import { Linking } from 'react-native';
 import { answer, pendingCount } from '../../lib/api';
@@ -17,31 +19,37 @@ const ACTIVITY: Record<string, [string, IconName]> = {
 
 export default function HomeScreen() {
   const { data: h, error, offline } = useLoad<Home>('/me/home', 20_000);
-  const { version } = useSession();
+  const { version, fresh } = useSession();
   const [waiting, setWaiting] = useState(0);
   useEffect(() => { pendingCount().then(setWaiting); }, [version, h]);
   if (!h) return <Screen><Loading error={error} /></Screen>;
-  if (!h.user.name) return <Redirect href="/welcome" />;
+  if (!h.user.name || fresh) return <Redirect href="/welcome" />;
   const quiet = !h.openCheckins.length && !h.dueDoses.length;
   return (
     <Screen>
       <H1>Hello, {h.user.name.split(' ')[0]}</H1>
       {offline && <Card tone="amber"><P bold>You are offline</P><P>Showing what was last saved. In an emergency, call {EMERGENCY_NUMBER} directly.</P></Card>}
       {waiting > 0 && <Card tone="amber"><P bold>{waiting === 1 ? 'One answer is' : `${waiting} answers are`} waiting to send</P><P>Your contacts could still be told you missed a check-in until you are back online.</P></Card>}
+      {h.alertsForMe.map((a) => (
+        <Card key={a.id} tone="red"><H2>{a.kind === 'sos' ? `${a.name} needs help` : `${a.name} missed a check-in`}</H2>
+          <P>{a.kind === 'sos' ? `They pressed SOS. ${when(a.at)}.` : `This may not be an emergency. Please try to reach them. ${when(a.at)}.`}</P>
+          <Button kind="danger" label={a.responding ? 'You are responding. See details' : 'See details and reply'} onPress={() => Linking.openURL(a.url)} /></Card>
+      ))}
       {h.activeSos && <Card tone="red"><H2>Your SOS is active</H2><Button kind="danger" label="See who is responding" onPress={() => router.push('/sos')} /></Card>}
       {h.openCheckins.map((c) => <CheckinCard key={c.id} checkin={c} />)}
       {h.dueDoses.map((d) => <DoseCard key={d.id} dose={d} />)}
       {quiet && (
         <Card tone={h.lastConfirmedAt ? 'green' : undefined}>
-          <Row icon={h.lastConfirmedAt ? 'checkmark-circle' : 'time'} tint={h.lastConfirmedAt ? '#1B7A4B' : undefined}
+          <Row icon={h.lastConfirmedAt ? 'checkmark-circle' : 'time'} tint={h.lastConfirmedAt ? colors.green : undefined}
             title={h.lastConfirmedAt ? 'Nothing needs your answer' : 'No check-ins answered yet'}
             detail={h.lastConfirmedAt ? `Last check-in: ${when(h.lastConfirmedAt)}` : 'Your check-ins will appear here.'} />
         </Card>
       )}
-      {h.notices.map((n) => (
+      <ReminderCard />
+      {h.notices.filter((n) => !n.startsWith('Notifications')).map((n) => (
         <Card key={n} tone="amber"><P>{n}</P>
           {n.startsWith('Add') && <Button kind="secondary" label="Add a contact" onPress={() => router.push('/contact')} />}
-          {n.startsWith('Notifications') && <Button kind="secondary" label="Open phone settings" onPress={() => Linking.openSettings()} />}
+          {n.startsWith('We cannot') && <Button kind="secondary" label="Open my contacts" onPress={() => router.push('/contacts')} />}
         </Card>
       ))}
       <Button big kind="danger" icon="warning" label="SOS: Get help now" onPress={() => router.push('/sos')} />
@@ -70,7 +78,7 @@ function CheckinCard({ checkin: c }: { checkin: Checkin }) {
   const { changed } = useSession();
   const { busy, error, run } = useAction();
   const [saved, setSaved] = useState(false);
-  const respond = (action: 'okay' | 'snooze') => run(async () => { setSaved(!(await answer('/checkins/respond', { action, checkinId: c.id })).sent); changed(); });
+  const respond = (action: 'okay' | 'snooze') => run(async () => { if (action === 'okay') await silenceCheckin(c); setSaved(!(await answer('/checkins/respond', { action, checkinId: c.id })).sent); changed(); });
   if (saved) return <SavedCard title={`${c.label} check-in`} />;
   const missed = c.status === 'missed';
   return (

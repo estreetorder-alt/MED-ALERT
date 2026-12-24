@@ -3,14 +3,17 @@ import Link from 'next/link';
 import { APP_NAME, EMERGENCY_NUMBER } from '@medalert/shared';
 import { Body, Phone, Start, Timeline } from '../components/ui';
 import { Compatibility } from '../components/compatibility';
+import { Download } from '../components/download';
 import { SupportForm } from '../components/support-form';
-import { APP_URL } from './config';
 
 interface PageDef { title: string; lead: string; description: string; body: ReactNode }
 const Split = ({ shot, alt, children }: { shot: string; alt: string; children: ReactNode }) => <section><div className="wrap split"><div className="prose">{children}</div><Phone src={shot} alt={alt} /></div></section>;
 const Draft = () => <div className="note warn"><strong>Draft.</strong> A lawyer must review this page before {APP_NAME} opens to the public.</div>;
 
 export const PAGES: Record<string, PageDef> = {
+  download: {
+    title: 'Get the app', lead: 'Free for Android and iPhone.', description: `Install ${APP_NAME} on Android or iPhone.`, body: <Download />,
+  },
   about: {
     title: `About ${APP_NAME}`, lead: 'Living alone should not mean that nobody would notice.', description: `Why ${APP_NAME} exists and who it is for.`,
     body: <><Body>
@@ -21,9 +24,9 @@ export const PAGES: Record<string, PageDef> = {
       <h2>Planned for professionals</h2><p>Accounts for doctors, caregivers, nursing agencies and care homes are planned. They are not available yet. <Link href="/support/">Tell us</Link> if you would like to hear when they are.</p></Body><Start /></>,
   },
   'how-it-works': {
-    title: 'How it works', lead: 'Three things to set up, then one tap a day.', description: 'Set up contacts and a daily check-in, then answer with one tap.',
-    body: <><Body><h2 style={{ marginTop: 0 }}>1. Add the people you trust</h2><p>Enter a phone number, an email, or both. They do not need to install anything. Tell them you have added them so our message is not a surprise.</p>
-      <h2>2. Choose when to check in</h2><p>Once a day or several times, on the days you want. Reminders ring on your phone even when it has no internet.</p>
+    title: 'How it works', lead: 'Three things to set up, then one tap each time we ask.', description: 'Set up contacts and check-in times, then answer with one tap.',
+    body: <><Body><h2 style={{ marginTop: 0 }}>1. Add the people you trust</h2><p>Enter a phone number, an email, or both. If they have the app, connect it so your alerts ring there. Tell them you have added them so our message is not a surprise.</p>
+      <h2>2. Choose when to check in</h2><p>Three times a day to begin with. Change it to once, twice, every hour or your own times, on the days you want.</p>
       <h2>3. Answer with one tap</h2><p>I&apos;m okay, Snooze, or I need help. You can answer from the notification without opening the app.</p></Body>
       <section className="tint"><div className="wrap stack" style={{ gap: 40 }}><h2>If you do not answer</h2><Timeline /></div></section><Start /></>,
   },
@@ -31,6 +34,8 @@ export const PAGES: Record<string, PageDef> = {
     title: 'Personal safety', lead: 'You decide who is told, what they see, and when.', description: 'Emergency contacts, private medical profile and location sharing you control.',
     body: <><Split shot="home" alt="Home screen with the last check-in, the SOS button and what is coming up">
       <h2 style={{ marginTop: 0 }}>Emergency contacts</h2><p>For each person you choose whether they hear about an SOS, a missed check-in, or both.</p>
+      <h2>Alerts in their app</h2><p>If your contact also has the app, give them a one-time code. After they enter it, your alerts ring on their phone too.</p>
+      <h2>App lock</h2><p>You can ask for your face, fingerprint or phone PIN before the app opens. SOS stays reachable without it.</p>
       <h2>Location</h2><p>Your location is shared only while an SOS is open, only with contacts you allow, and always with the time it was recorded.</p>
       <h2>Medical profile</h2><p>It is encrypted. A contact sees it only if you allow it, and only during an SOS. Every view is listed in your app.</p>
       <h2>My Circle</h2><p>A separate place to stay in touch with people you know. People there are never told about your check-ins or SOS, and being found by people nearby is off unless you turn it on.</p></Split><Start /></>,
@@ -38,7 +43,7 @@ export const PAGES: Record<string, PageDef> = {
   'check-ins': {
     title: 'Safety check-ins', lead: 'A short question at the time you choose.', description: 'Daily safety check-ins with reminders, snooze and contact alerts you control.',
     body: <><Split shot="checkin" alt="Are you okay? with three large buttons">
-      <h2 style={{ marginTop: 0 }}>Your schedule</h2><p>Morning, evening, weekdays only. Set as many as eight, each with its own reminders and snooze time.</p>
+      <h2 style={{ marginTop: 0 }}>Your schedule</h2><p>We start with three check-ins a day: 9:00 AM, 2:00 PM and 8:00 PM. Change that to one, two, every hour, or any times you like. Each time can have its own reminders and snooze.</p>
       <h2>If you answer late</h2><p>Tap I&apos;m okay and everyone who was told gets a message saying so.</p>
       <h2>What your contacts are told</h2><p>That you did not answer, and that this does not mean there is an emergency. If we can see a likely cause, such as notifications being off or a phone that has been offline for days, we say that too.</p></Split>
       <section className="tint"><div className="wrap stack" style={{ gap: 40 }}><h2>The standard timing</h2><Timeline /></div></section><Start /></>,
@@ -71,19 +76,19 @@ export const PAGES: Record<string, PageDef> = {
   },
   pricing: {
     title: 'Pricing', lead: 'Free during early access.', description: `What ${APP_NAME} costs.`,
-    body: <Body><p>There is nothing to pay while we are testing, and we do not ask for a card.</p><p>We have not set prices for later. Text messages cost us money to send, so some plans may be paid. We will tell you well before anything changes, and you will be able to download your information and leave.</p><p><a className="btn" href={APP_URL}>Open the app</a></p></Body>,
+    body: <Body><p>There is nothing to pay today, and we do not ask for a card.</p><p>We have not set prices for later. Text messages cost us money to send, so some plans may be paid. We will tell you well before anything changes, and you will be able to download your information and leave.</p><p><Link className="btn" href="/download/">Get the app</Link></p></Body>,
   },
   faq: {
     title: 'Questions', lead: 'Short answers to what people ask first.', description: 'Frequently asked questions.',
     body: <section><div className="wrap">{([
       [`Does ${APP_NAME} call ${EMERGENCY_NUMBER}?`, `No. It messages the people you chose. The SOS screen has a button that lets you call ${EMERGENCY_NUMBER} yourself.`],
-      ['Do my contacts need the app?', 'No. They get a text or an email with a link that opens in any browser.'],
-      ['What if my phone has no internet?', 'Reminders still ring, and your answer is saved and sent later. We cannot receive it until you are back online, so your contacts may be told you missed a check-in. Your SOS screen will offer to call or text using your phone signal.'],
+      ['Do my contacts need the app?', 'We recommend it, because then your alerts can ring on their phone. We also send a text or an email with a link that opens in any browser, when those services are connected. Use Send a test alert on a contact to see what reaches them.'],
+      ['What if my phone has no internet?', 'In the Android app reminders still ring, and your answer is saved and sent later. We cannot receive it until you are back online, so your contacts may be told you missed a check-in. Your SOS screen will offer to call or text using your phone signal.'],
       ['What if my phone battery runs out?', 'You will not be able to answer, so after the last reminder time your contacts are told. If your phone reported a nearly empty battery, we mention it.'],
       ['Can my family track where I am?', 'No. Location is shared only while an SOS is open, and you can turn that off.'],
       ['Who can see my medical profile?', 'You, and any contact you allow during an SOS. Our staff tools have no way to open it.'],
       ['Is this a medical device?', 'No. It does not diagnose, treat or interpret readings.'],
-      ['Why is there no password?', 'We send a one-time code instead. There is nothing to forget and nothing to reuse on another site.'],
+      ['How do I sign in?', 'With your email and a password. You can stay signed in, and unlock the app with your face or fingerprint. If you forget your password, choose Forgot password on the sign-in screen.'],
       ['How do I delete my account?', 'Open Settings, then Your data. Deleting erases your information straight away.'],
     ] as [string, string][]).map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div></section>,
   },
@@ -94,7 +99,7 @@ export const PAGES: Record<string, PageDef> = {
   privacy: {
     title: 'Privacy', lead: 'What we keep, why, and how to remove it.', description: 'Privacy policy.',
     body: <Body><Draft />
-      <h2>What we keep</h2><ul><li>Your email or phone number, name and time zone.</li><li>Your check-in times and answers, SOS events, and which contacts answered.</li><li>Your emergency contacts&apos; names, phone numbers and email addresses.</li><li>Medications, health readings and medical profile, if you enter them. We encrypt your medical profile, medication details and readings before storing them.</li><li>Your location during an SOS, if you allow it. We erase exact SOS locations 30 days after the SOS ends.</li><li>If you turn on nearby discovery, a rough area about 11 km (7 miles) wide. We do not store the exact point, and we erase the area when you turn it off.</li></ul>
+      <h2>What we keep</h2><ul><li>Your email or phone number, name and time zone. We store your password only in a scrambled form that cannot be read back.</li><li>Your check-in times and answers, SOS events, and which contacts answered.</li><li>Your emergency contacts&apos; names, phone numbers and email addresses.</li><li>Medications, health readings and medical profile, if you enter them. We encrypt your medical profile, medication details and readings before storing them.</li><li>Your location during an SOS, if you allow it. We erase exact SOS locations 30 days after the SOS ends.</li><li>If you turn on nearby discovery, a rough area about 11 km (7 miles) wide. We do not store the exact point, and we erase the area when you turn it off.</li></ul>
       <h2>Who we share it with</h2><p>Your emergency contacts, as you set in the app. The companies that run our servers and deliver our messages, only to do that work. We do not sell your information or use it for advertising.</p>
       <h2>Our staff</h2><p>Staff can see account and message status to help you. Staff tools do not show medical information, readings or SOS locations, and staff activity is recorded.</p>
       <h2>Your choices</h2><p>In Settings you can download everything we hold, change what is shared, and delete your account.</p>
@@ -107,6 +112,6 @@ export const PAGES: Record<string, PageDef> = {
       <h2>Messages can fail</h2><p>Phones run out of battery, lose signal or silence alerts, and networks go down. We cannot promise that every reminder or alert will arrive. Do not rely on {APP_NAME} as your only way to get help.</p>
       <h2>Not medical advice</h2><p>{APP_NAME} records what you enter. It does not diagnose, treat or recommend. Follow your doctor or pharmacist.</p>
       <h2>Your contacts</h2><p>Add people only if they are willing to be contacted.</p>
-      <h2>Your account</h2><p>Keep access to your email or phone, because it is how you sign in. Do not use {APP_NAME} to track or harass anyone. We may suspend accounts that do.</p></Body>,
+      <h2>Your account</h2><p>Keep your password to yourself, and use one you do not use anywhere else. Do not use {APP_NAME} to track or harass anyone. We may suspend accounts that do.</p></Body>,
   },
 };

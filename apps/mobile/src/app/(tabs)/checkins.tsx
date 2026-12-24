@@ -19,8 +19,9 @@ export default function Checkins() {
   if (!data) return <Screen><Loading error={error} /></Screen>;
   return (
     <Screen>
-      <P>We ask if you are okay at these times. If you do not answer, we remind you, then tell your contacts.</P>
+      <P>We ask if you are okay at these times. If you do not answer, we remind you, then tell your contacts. Tap a time to change its reminders.</P>
       {data.length > 0 && <Card>
+        <H2>{data.filter((s) => s.active).length === 1 ? 'Once a day' : `${data.filter((s) => s.active).length} times a day`}</H2>
         {data.map((s, i) => (
           <Fragment key={s.id}>{i > 0 && <Divider />}
             <Row icon={s.active ? 'notifications' : 'notifications-off-outline'} title={`${s.label}, ${clock(s.time)}`} detail={s.active ? describeDays(s.days) : 'Turned off'}
@@ -28,7 +29,7 @@ export default function Checkins() {
           </Fragment>
         ))}
       </Card>}
-      <Button icon="add" label="Add a check-in" onPress={() => router.push('/checkin')} />
+      <Button icon="time" label={data.length ? 'Change how often or when' : 'Choose when to be asked'} onPress={() => router.push('/plan')} />
       {!!history?.length && <Card>
         <H2>History</H2>
         {history.slice(0, 20).map((c) => {

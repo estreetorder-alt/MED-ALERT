@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import { Phone, Start, Timeline } from '../components/ui';
-import { APP_URL } from './config';
 
 export default function Home() {
   return (
@@ -8,9 +7,9 @@ export default function Home() {
       <div className="hero"><div className="wrap split">
         <div className="stack">
           <h1>Someone will know if you are not okay.</h1>
-          <p className="lead">MED ALERT asks you once a day. One tap says you are fine. If you do not answer, the people you chose are told.</p>
-          <div className="row"><a className="btn" href={APP_URL}>Open the app</a><Link className="btn alt" href="/how-it-works/">See how it works</Link></div>
-          <p style={{ color: 'var(--muted)', fontSize: 16 }}>Works in your browser today. iPhone and Android apps are coming.</p>
+          <p className="lead">MED ALERT asks if you are okay, three times a day or as often as you like. One tap says you are fine. If you do not answer, the people you chose are told.</p>
+          <div className="row"><Link className="btn" href="/download/">Get the app</Link><Link className="btn alt" href="/how-it-works/">See how it works</Link></div>
+          <p style={{ color: 'var(--muted)', fontSize: 16 }}>Free for Android and iPhone.</p>
         </div>
         <Phone src="checkin" alt="The app asking: Are you okay? with buttons I'm okay, Snooze and I need help" />
       </div></div>
@@ -22,8 +21,8 @@ export default function Home() {
         <Phone src="contact" alt="The page a contact sees: Rose Miller asked for help, with Call 911, I have seen this, and I am responding buttons" />
         <div className="stack">
           <h2>Press SOS and everyone hears at once</h2>
-          <p className="lead">There are no reminders to wait through. Each contact gets a text, an email or both, with a private link. They can see where you are and tell you they are on the way.</p>
-          <p>Your contacts do not need the app or an account.</p>
+          <p className="lead">There are no reminders to wait through. Your contacts are alerted in their app, by text or by email, with a private link. They can see where you are and tell you they are on the way.</p>
+          <p>Send a test alert to each contact first, so you know what reaches them.</p>
           <div><Link href="/sos/">How SOS works</Link></div>
         </div>
       </div></section>

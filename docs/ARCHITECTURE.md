@@ -12,7 +12,11 @@
 
 **Contacts need no account.** Each alert has its own secret link. The page works without JavaScript and is served by the API, so it does not depend on the website.
 
-**No passwords.** People sign in with a one-time code. Workers Free allows 10 ms of CPU per request, too little to hash passwords safely, and codes are easier for the people this is for.
+**Passwords.** Hashed with PBKDF2 at 25,000 rounds, then mixed with a secret kept outside the database. That is fewer rounds than usually advised, because Workers Free allows 10 ms of CPU per request; raise `ROUNDS` after moving to Workers Paid. Attempts are limited per account and per address.
+
+**Providers.** Keys for Twilio, Telnyx, Gmail and Resend are entered in the staff dashboard, encrypted in the `providers` table, and never sent back to a browser.
+
+**Alerts between apps.** A contact connects their own app with a one-time code. Their browser app is reached by web push even when closed. The Android file has no push service until a Google Firebase project is added.
 
 **Staff cannot read medical data.** There is no staff route that returns it, for any role.
 
