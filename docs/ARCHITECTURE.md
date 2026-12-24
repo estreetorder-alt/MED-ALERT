@@ -1,0 +1,43 @@
+# Architecture
+
+## Main decisions
+
+**The server decides that a check-in was missed, not the phone.** A phone that is off, broken or offline cannot report itself. A Cloudflare cron job runs every minute, sends reminders, and alerts contacts.
+
+**The phone also rings by itself.** The app keeps up to 8 days of reminders on the phone (at most 60, an iOS limit) so they ring without internet. It tells the server how far they reach (`local_reminders_until`), and the server sends the first reminder itself only after that time. Later reminders always come from the server.
+
+**Alerts cannot be lost halfway.** Every state change and the messages it causes are written in one database transaction to an outbox (`notifications`), then sent and retried.
+
+**First valid answer wins.** Answers are conditional updates (`WHERE status = 'pending'`). A second device gets the stored result. Every request carries an id, so a repeat has no effect.
+
+**Contacts need no account.** Each alert has its own secret link. The page works without JavaScript and is served by the API, so it does not depend on the website.
+
+**No passwords.** People sign in with a one-time code. Workers Free allows 10 ms of CPU per request, too little to hash passwords safely, and codes are easier for the people this is for.
+
+**Staff cannot read medical data.** There is no staff route that returns it, for any role.
+
+## Data
+
+`users`, `login_devices` (max 5), `sessions`, `otp_codes` · `contacts` (emergency contacts) · `checkin_schedules`, `checkins` · `sos_events`, `alerts` (one per contact), `notifications` · `medications`, `medication_times`, `doses` · `medical_profiles`, `medical_access_log` · `device_models` (compatibility registry), `health_devices`, `measurements`, `events` · `circle_settings`, `circle_links` · `support_requests`, `audit_log`.
+
+Medical profiles, medication details and readings are encrypted (AES-256-GCM, bound to the owner) before they reach the database. Login devices, health devices, contacts and My Circle are separate tables on purpose: none grants anything in another. `users.account_type` leaves room for caregivers and organizations.
+
+## Check-in states
+
+`pending` → `confirmed`, `help_requested` (opens an SOS), `cancelled`, or `missed` → `confirmed_late`. A missed check-in alerts contacts one at a time. It never creates an SOS.
+
+SOS status is worked out from what has been confirmed: `created`, `sent`, `delivered` (only from a signed provider callback), `viewed`, `acknowledged`, `responding`, then `resolved` or `cancelled`.
+
+## Adding a device
+
+1. Add a row to `device_models` with an honest compatibility label.
+2. Write an adapter that turns the device's data into the shared event shape (`packages/shared/src/events.ts`).
+3. Send it to `POST /v1/devices/:id/events`. Validation, duplicate protection, storage and SOS handling are already there.
+
+Devices cannot send a check-in confirmation. Standard Bluetooth health profiles are decoded in `packages/shared/src/gatt.ts`.
+
+**Smartwatches.** Phones pass notifications and their buttons on to a paired watch, so check-in and medication answers may work before there is a watch app. The next step is a small native app per platform (SwiftUI with WatchConnectivity; Kotlin with the Wear OS Data Layer) for SOS from the wrist and battery status.
+
+## Moving to AWS later
+
+The API is plain TypeScript on Hono, which also runs on Node and Lambda. D1 is SQLite, so the schema moves to Postgres with small changes. Cloudflare-specific parts: the `DB` binding and the cron entry in `src/index.ts`.

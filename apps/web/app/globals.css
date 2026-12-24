@@ -35,5 +35,5 @@ footer { background: var(--navy); color: #d3e1f5; padding: 54px 0 40px; font-siz
 @media (max-width: 960px) { .top nav { display: none; } .menu { display: block; border: 0; padding: 0; position: relative; } .menu summary { font-size: 16px; font-weight: 650; list-style: none; padding: 9px 4px; } .menu div { position: absolute; right: 0; top: 48px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 20px; display: grid; min-width: 210px; box-shadow: 0 12px 30px #12325b26; } .menu a { padding: 10px 0; text-decoration: none; color: var(--navy); }
   .split { grid-template-columns: 1fr; } .hero { background: var(--soft); } footer .cols { grid-template-columns: 1fr 1fr; }
   .line { grid-template-columns: 1fr; } .line li { border-top: 0; border-left: 4px solid var(--blue); padding: 0 0 30px 26px; } .line li::before { top: 4px; left: -12px; } }
-@media (max-width: 520px) { .top .wrap { gap: 14px; } .top .btn { padding: 8px 13px; } .brand { font-size: 17px; } footer .cols { grid-template-columns: 1fr; } .hero .btn { width: 100%; text-align: center; } }
+@media (max-width: 520px) { .top .wrap { gap: 14px; } .top .btn { display: none; } footer .cols { grid-template-columns: 1fr; } .hero .btn { width: 100%; text-align: center; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

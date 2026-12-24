@@ -22,7 +22,7 @@ export default function Home() {
         <Phone src="contact" alt="The page a contact sees: Rose Miller asked for help, with Call 911, I have seen this, and I am responding buttons" />
         <div className="stack">
           <h2>Press SOS and everyone hears at once</h2>
-          <p className="lead">There are no reminders to wait through. Each contact gets a text and an email with a private link. They can see where you are and tell you they are on the way.</p>
+          <p className="lead">There are no reminders to wait through. Each contact gets a text, an email or both, with a private link. They can see where you are and tell you they are on the way.</p>
           <p>Your contacts do not need the app or an account.</p>
           <div><Link href="/sos/">How SOS works</Link></div>
         </div>

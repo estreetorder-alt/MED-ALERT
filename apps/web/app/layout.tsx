@@ -28,7 +28,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <header className="top"><div className="wrap">
         <Link className="brand" href="/"><img src={icon.src} width={36} height={36} alt="" />{APP_NAME}</Link>
         <nav aria-label="Main">{NAV.map((n) => <Link key={n.href} href={n.href}>{n.label}</Link>)}</nav>
-        <details className="menu"><summary>Menu</summary><div>{NAV.map((n) => <Link key={n.href} href={n.href}>{n.label}</Link>)}</div></details>
+        <details className="menu"><summary>Menu</summary><div>{NAV.map((n) => <Link key={n.href} href={n.href}>{n.label}</Link>)}<a href={APP_URL}><strong>Open the app</strong></a></div></details>
         <a className="btn" href={APP_URL}>Open the app</a>
       </div></header>
       <main id="main">{children}</main>

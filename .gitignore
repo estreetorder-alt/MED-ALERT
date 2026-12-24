@@ -12,3 +12,4 @@ apps/mobile/android/
 apps/mobile/ios/
 *.tsbuildinfo
 .DS_Store
+wrangler.deploy.jsonc
