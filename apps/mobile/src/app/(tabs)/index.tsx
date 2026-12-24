@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Linking } from 'react-native';
 import { answer, pendingCount } from '../../lib/api';
 import { useLoad, useSession } from '../../lib/session';
-import { DoseCard } from '../../lib/dose-card';
+import { DoseCard, SavedCard } from '../../lib/dose-card';
 import { Button, Card, Divider, H1, H2, Icon, Loading, P, Problem, Row, Screen, timeOf, useAction, when, type IconName } from '../../lib/ui';
 
 const ACTIVITY: Record<string, [string, IconName]> = {
@@ -27,7 +27,7 @@ export default function HomeScreen() {
     <Screen>
       <H1>Hello, {h.user.name.split(' ')[0]}</H1>
       {offline && <Card tone="amber"><P bold>You are offline</P><P>Showing what was last saved. In an emergency, call {EMERGENCY_NUMBER} directly.</P></Card>}
-      {waiting > 0 && <Card tone="amber"><P bold>{waiting === 1 ? 'One answer is' : `${waiting} answers are`} waiting to send</P><P>We will send it as soon as you are back online.</P></Card>}
+      {waiting > 0 && <Card tone="amber"><P bold>{waiting === 1 ? 'One answer is' : `${waiting} answers are`} waiting to send</P><P>Your contacts could still be told you missed a check-in until you are back online.</P></Card>}
       {h.activeSos && <Card tone="red"><H2>Your SOS is active</H2><Button kind="danger" label="See who is responding" onPress={() => router.push('/sos')} /></Card>}
       {h.openCheckins.map((c) => <CheckinCard key={c.id} checkin={c} />)}
       {h.dueDoses.map((d) => <DoseCard key={d.id} dose={d} />)}
@@ -69,7 +69,9 @@ export default function HomeScreen() {
 function CheckinCard({ checkin: c }: { checkin: Checkin }) {
   const { changed } = useSession();
   const { busy, error, run } = useAction();
-  const respond = (action: 'okay' | 'snooze') => run(async () => { await answer('/checkins/respond', { action, checkinId: c.id }); changed(); });
+  const [saved, setSaved] = useState(false);
+  const respond = (action: 'okay' | 'snooze') => run(async () => { setSaved(!(await answer('/checkins/respond', { action, checkinId: c.id })).sent); changed(); });
+  if (saved) return <SavedCard title={`${c.label} check-in`} />;
   const missed = c.status === 'missed';
   return (
     <Card tone={missed ? 'red' : 'blue'}>

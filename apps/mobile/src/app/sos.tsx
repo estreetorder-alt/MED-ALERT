@@ -101,11 +101,11 @@ export default function Sos() {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: k.red }}>
         <View style={{ flex: 1, padding: 24, gap: 18, justifyContent: 'center', width: '100%', maxWidth: 560, alignSelf: 'center' }}>
-          <Text accessibilityRole="header" style={{ color: k.white, fontSize: 32, fontWeight: '800', textAlign: 'center' }}>{phase === 'sending' ? 'Sending now' : 'Calling for help in'}</Text>
+          <Text accessibilityRole="header" style={{ color: k.white, fontSize: 32, fontWeight: '800', textAlign: 'center' }}>{phase === 'sending' ? 'Sending now' : 'Alerting your contacts in'}</Text>
           <Text accessibilityLiveRegion="assertive" style={{ color: k.white, fontSize: 130, lineHeight: 150, fontWeight: '800', textAlign: 'center' }}>{phase === 'sending' ? '…' : left}</Text>
           {phase === 'countdown' && <>
             <Button big kind="secondary" icon="send" label="Send now" onPress={send} />
-            <Button kind="danger" label="Cancel" onPress={close} />
+            <Button kind="secondary" label="Cancel" onPress={close} />
           </>}
           <Button kind="secondary" icon="call" label={`Call ${EMERGENCY_NUMBER}`} onPress={() => { if (phase === 'countdown') send(); Linking.openURL(`tel:${EMERGENCY_NUMBER}`); }} />
         </View>
