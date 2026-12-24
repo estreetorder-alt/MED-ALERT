@@ -8,7 +8,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { randomBytes, webcrypto } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const env = process.env;
@@ -66,18 +66,32 @@ for (const k of ['TEST_CODE', 'TEST_EMAILS']) if (existing.includes(k) && !env[k
 
 const build = { ...env, NEXT_PUBLIC_API_URL: url('api'), NEXT_PUBLIC_APP_URL: url('app'), NEXT_PUBLIC_SITE_URL: url('web'), EXPO_PUBLIC_API_URL: url('api'), EXPO_PUBLIC_SITE_URL: url('web'), VITE_API_URL: url('api') };
 show('npm', ['run', 'build', '-w', '@medalert/web'], { env: build });
+splitAndroidFile();
 show('npm', ['run', 'export:web', '-w', '@medalert/mobile'], { env: build });
 show('npm', ['run', 'build', '-w', '@medalert/admin'], { env: build });
 for (const dir of ['web', 'mobile', 'admin']) show('npx', ['wrangler', 'deploy'], { cwd: `apps/${dir}` });
 
 // A new address can take a minute to start answering.
-for (const page of [`${url('api')}/v1/health`, url('web'), url('app'), url('admin')]) {
+for (const page of [`${url('api')}/v1/health`, url('web'), `${url('web')}/med-alert.apk`, url('app'), url('admin')]) {
   let ok = false;
   for (let i = 0; i < 18 && !ok; i++) {
     if (i) await sleep(10_000);
-    ok = await fetch(page).then((r) => r.ok, () => false);
+    ok = await fetch(page, { method: page.endsWith('.apk') ? 'HEAD' : 'GET' }).then((r) => r.ok, () => false);
   }
   if (!ok) throw new Error(`${page} is not answering. Everything was uploaded; wait a few minutes and open it yourself.`);
 }
 
 console.log(`\nWebsite    ${url('web')}\nApp        ${url('app')}\nStaff      ${url('admin')}\nAPI health ${url('api')}/v1/health`);
+
+/** The signed Android file comes from the android-file branch. Cloudflare takes files of up to 25 MB; apps/web/worker.js joins the parts. */
+function splitAndroidFile() {
+  const file = readFileSync('android-file/med-alert.apk');
+  const PART = 20 * 1024 * 1024;
+  mkdirSync('apps/web/out/android', { recursive: true });
+  const parts = [];
+  for (let at = 0; at < file.length; at += PART) {
+    parts.push(`${parts.length}.bin`);
+    writeFileSync(`apps/web/out/android/${parts.at(-1)}`, file.subarray(at, at + PART));
+  }
+  writeFileSync('apps/web/out/android/parts.json', JSON.stringify({ size: file.length, parts }));
+}

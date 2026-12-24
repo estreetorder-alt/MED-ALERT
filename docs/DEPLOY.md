@@ -36,7 +36,7 @@ Keys are encrypted in the database with `DATA_KEY`. Only administrators can chan
 
 ## Android file
 
-The website links to `med-alert.apk` in the newest [release](https://github.com/estreetorder-alt/MED-ALERT/releases). Every new file must have a higher `versionCode` in `apps/mobile/app.json` and be signed with the same key, or phones refuse to update. The key is not in this repository.
+The website serves `med-alert.apk` itself. The deploy takes it from the [android-file](https://github.com/estreetorder-alt/MED-ALERT/tree/android-file) branch, which holds only that file. To publish a new one, replace the file there and run the deploy. Every new file must have a higher `versionCode` in `apps/mobile/app.json` and be signed with the same key, or phones refuse to update. The key is not in this repository.
 
 ## Before real people depend on it
 
