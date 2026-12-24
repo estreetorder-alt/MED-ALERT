@@ -92,3 +92,28 @@ it('answers CORS only for known sites', async () => {
   expect((await ask('https://evil.test')).headers.get('access-control-allow-origin')).toBeNull();
   expect(env.ENVIRONMENT).toBe('development');
 });
+
+it('lets only invited testers use the shared code, and stops guessing', async () => {
+  const live = { ENVIRONMENT: 'production', TEST_CODE: '48201937', TEST_EMAILS: 'Tess@example.com, tom@example.com' };
+  const ask = (destination: string, over = {}) => request('POST', '/v1/auth/code', { body: { destination }, env: { ...live, ...over } });
+  const verify = (destination: string, code: string) => request('POST', '/v1/auth/verify', { body: { destination, code, installId: 'install-1', deviceName: 'x', platform: 'web' }, env: live });
+
+  expect((await ask('stranger@example.com')).status).toBe(403);
+  expect((await verify('stranger@example.com', '48201937')).status).toBe(400);
+  expect((await ask('tess@example.com', { TEST_CODE: '1234' })).status).toBe(400);
+
+  const asked = await ask('tess@example.com');
+  expect(asked.json).toEqual({ sent: true, useTestCode: true });
+  const { token } = (await verify('tess@example.com', '48201937')).json;
+  const me = await request('GET', '/v1/me', { token, env: live });
+  expect(me.json.role).toBe('user');
+  expect((await request('GET', '/v1/me/home', { token, env: live })).text).toContain('This is a test version');
+
+  await ask('boss@example.com');
+  const boss = (await verify('boss@example.com', '48201937')).json.token;
+  expect((await request('GET', '/v1/me', { token: boss, env: live })).json.role).toBe('admin');
+
+  await ask('tom@example.com');
+  for (let i = 0; i < 8; i++) await verify('tom@example.com', '00000000');
+  expect((await verify('tom@example.com', '48201937')).status).toBe(400);
+});

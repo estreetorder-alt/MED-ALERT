@@ -1,7 +1,7 @@
 import type { Contact, Home, MedicalProfile, User } from '@medalert/shared';
 import { body, requireUser, router } from '../app';
 import { open, seal } from '../crypto';
-import { all, bit, DAY, fail, first, q, setClause, uid, type Env } from '../env';
+import { all, bit, DAY, fail, first, q, setClause, uid, type Env, isTestVersion } from '../env';
 import { CHECKIN_SELECT, checkinDto, nextDoseAt, sosDto } from '../engine';
 import { nextOccurrence } from '@medalert/shared';
 import { channelsAvailable } from '../notify';
@@ -75,6 +75,7 @@ export const me = router()
     const can = channelsAvailable(c.env);
     const reachable = contacts.filter((x) => (x.phone && can.sms) || (x.email && can.email)).length;
     const notices: string[] = [];
+    if (isTestVersion(c.env)) notices.push('This is a test version. Messages to your contacts may not arrive. In an emergency, call 911.');
     if (!contacts.length) notices.push('Add an emergency contact so someone is told if you need help.');
     else if (!reachable) notices.push('We cannot message your emergency contacts yet. In an emergency, call 911.');
     if (phones[0]?.notifications_allowed === 0) notices.push('Notifications are off on this phone. Turn them on to get reminders.');

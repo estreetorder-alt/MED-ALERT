@@ -1,22 +1,37 @@
 # Putting it online
 
-Everything runs on one Cloudflare account. The deploy runs from GitHub; nothing needs to be installed.
+Everything runs on one Cloudflare account at free `workers.dev` addresses. You do not need a domain, and you do not need to install anything: all steps are in the browser.
 
-1. Create a free account at https://dash.cloudflare.com and open **Workers & Pages** once to choose your `workers.dev` name.
-2. Create an API token (My Profile > API Tokens > Create Token > **Edit Cloudflare Workers**) and add the permission **Account, D1, Edit**.
-3. In this repository open Settings > Secrets and variables > Actions, and add:
+## Test version, no domain needed
 
-| Secret | Value |
-|---|---|
-| `CLOUDFLARE_API_TOKEN` | the token from step 2 |
-| `CLOUDFLARE_ACCOUNT_ID` | shown on the Workers & Pages overview |
-| `ADMIN_EMAILS` | your email; it becomes the first administrator |
-| `RESEND_API_KEY`, `EMAIL_FROM` | from https://resend.com. **Without email nobody can sign in.** Sending to other people needs a domain you own. |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | optional, for text messages |
+1. **Create the Cloudflare key.** Open [this link](https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%5D&accountId=%2A&zoneId=all&name=MED%20ALERT). It fills in the two permissions needed (Workers Scripts: Edit, and D1: Edit). Choose **Continue to summary**, then **Create Token**, and copy it. It is shown only once.
+2. **Save four secrets in GitHub.** Open [New repository secret](https://github.com/estreetorder-alt/MED-ALERT/settings/secrets/actions/new) once for each row. Secrets stay hidden even though this repository is public.
 
-4. Open Actions > **Deploy to Cloudflare** > Run workflow. The addresses are printed at the end.
+   | Name | Value |
+   |---|---|
+   | `CLOUDFLARE_API_TOKEN` | the key from step 1 |
+   | `CLOUDFLARE_ACCOUNT_ID` | the Account ID at the right of [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) |
+   | `ADMIN_EMAILS` | your email; it becomes the first administrator |
+   | `TEST_CODE` | a number you make up, 8 to 12 digits. It is your sign-in code while testing |
 
-The deploy script has not been run against a real account yet.
+3. **Start it.** Open [Deploy to Cloudflare](https://github.com/estreetorder-alt/MED-ALERT/actions/workflows/deploy.yml), choose **Run workflow**, then the green **Run workflow** button. When it finishes, the last lines of the "node scripts/deploy.mjs" step show your addresses.
+4. **Sign in** at the app address with your email and your `TEST_CODE`. No email is sent. The same sign-in opens the staff dashboard.
+
+**Inviting testers:** add a secret `TEST_EMAILS` with their addresses, separated by commas, run the deploy again, and give them the code yourself. Everyone else is refused.
+
+Anyone who has the code and knows a tester's email can open that tester's account, including yours. So use made-up health details while testing, give the code only to people you trust, and change it if it gets out.
+
+**Real emails while testing (optional):** a free [Resend](https://resend.com) account can email without a domain, but only to the address you signed up to Resend with. Add its key as `RESEND_API_KEY`, then add yourself as an emergency contact with that address to see real alert emails. Alerts to anyone else will fail until you have a domain.
+
+## When you have a domain
+
+1. Verify the domain in Resend, and add the secrets `RESEND_API_KEY` and `EMAIL_FROM` (for example `MED ALERT <hello@yourdomain.com>`).
+2. Delete the secrets `TEST_CODE` and `TEST_EMAILS`, and run the deploy again. Sign-in then uses one-time codes by email and is open to everyone.
+3. Optional, for text messages: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`. Twilio charges for these.
+
+The website and app keep their `workers.dev` addresses until the new domain is connected to them.
+
+The deploy has been rehearsed from start to finish against a stand-in for Cloudflare, not yet against a real account.
 
 ## Before real people depend on it
 

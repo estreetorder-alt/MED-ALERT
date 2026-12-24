@@ -19,10 +19,12 @@ export default function SignIn() {
   const [step, setStep] = useState<'who' | 'code' | 'devices'>('who');
   const [devices, setDevices] = useState<LoginDevice[]>([]);
   const [testCode, setTestCode] = useState<string | null>(null);
+  const [invited, setInvited] = useState(false);
 
   const ask = () => run(async () => {
-    const r = await api<{ devCode?: string }>('POST', '/auth/code', { destination });
+    const r = await api<{ devCode?: string; useTestCode?: boolean }>('POST', '/auth/code', { destination });
     setTestCode(r.devCode ?? null);
+    setInvited(!!r.useTestCode);
     setCode('');
     setStep('code');
   });
@@ -43,19 +45,19 @@ export default function SignIn() {
         </View>
         {step === 'who' && <>
           <H1>Sign in or create an account</H1>
-          <P>We will send you a 6-digit code. There is no password to remember.</P>
+          <P>We will send you a code. There is no password to remember.</P>
           <Field label="Email or phone number" value={destination} onChangeText={setDestination} autoCapitalize="none" autoCorrect={false} inputMode="email" autoComplete="email" onSubmitEditing={ask} />
           <Problem text={error} />
-          <Button label="Send my code" busy={busy} disabled={!destination.trim()} onPress={ask} />
+          <Button label="Continue" busy={busy} disabled={!destination.trim()} onPress={ask} />
         </>}
         {step === 'code' && <>
           <H1>Enter your code</H1>
-          <P>We sent a code to {destination}.</P>
+          <P>{invited ? 'This is a test version, so no message was sent. Enter the test code you were given.' : `We sent a code to ${destination}.`}</P>
           {testCode && <Card tone="amber"><P bold>Test mode</P><P>No message was sent. Your code is {testCode}.</P></Card>}
-          <Field label="6-digit code" value={code} onChangeText={(t) => setCode(t.replace(/\D/g, ''))} inputMode="numeric" maxLength={6} autoComplete="one-time-code" textContentType="oneTimeCode" onSubmitEditing={() => verify()} />
+          <Field label={invited ? 'Test code' : '6-digit code'} value={code} onChangeText={(t) => setCode(t.replace(/\D/g, ''))} inputMode="numeric" maxLength={invited ? 12 : 6} autoComplete="one-time-code" textContentType="oneTimeCode" onSubmitEditing={() => verify()} />
           <Problem text={error} />
-          <Button label="Continue" busy={busy} disabled={code.length !== 6} onPress={() => verify()} />
-          <Button kind="secondary" label="Send a new code" disabled={busy} onPress={ask} />
+          <Button label="Continue" busy={busy} disabled={invited ? code.length < 8 : code.length !== 6} onPress={() => verify()} />
+          {!invited && <Button kind="secondary" label="Send a new code" disabled={busy} onPress={ask} />}
           <Button kind="secondary" label="Use a different email or phone" disabled={busy} onPress={() => setStep('who')} />
         </>}
         {step === 'devices' && <>

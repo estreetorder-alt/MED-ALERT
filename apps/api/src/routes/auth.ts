@@ -1,7 +1,7 @@
 import type { LoginDevice } from '@medalert/shared';
 import { body, requireUser, router, SESSION_LIFE, type Ctx } from '../app';
 import { hmac, randomCode, randomToken, safeEqual, sha256 } from '../crypto';
-import { all, fail, first, isDev, MIN, q, setClause, uid } from '../env';
+import { all, fail, first, isAdminEmail, isDev, isTester, isTestVersion, MIN, q, setClause, uid } from '../env';
 import { channelsAvailable, deliver, queue } from '../notify';
 import * as S from '../schemas';
 
@@ -17,7 +17,9 @@ export const auth = router()
   .post('/code', async (c) => {
     const { destination } = await body(c, S.destination);
     const isEmail = destination.includes('@');
-    if (!channelsAvailable(c.env)[isEmail ? 'email' : 'sms']) {
+    const tester = isTester(c.env, destination);
+    if (isTestVersion(c.env) && !tester) fail(403, 'invited_only', 'This is a test version. Only invited testers can sign in.');
+    if (!tester && !channelsAvailable(c.env)[isEmail ? 'email' : 'sms']) {
       fail(400, 'channel_unavailable', isEmail ? 'Email sign-in is not available yet.' : 'Text message sign-in is not available yet. Please use your email address.');
     }
     const now = Date.now();
@@ -27,10 +29,11 @@ export const auth = router()
       destination, ip(c), destination, now - 60 * MIN, destination, ip(c));
     if ((recent?.last ?? 0) > now - 30_000) fail(429, 'slow_down', 'Please wait 30 seconds before asking for another code.');
     if ((recent?.mine ?? 0) >= 5 || (recent?.from_ip ?? 0) >= 20) fail(429, 'slow_down', 'Too many codes requested. Please try again in an hour.');
-    const code = randomCode();
+    const code = tester ? c.env.TEST_CODE! : randomCode();
     const id = uid();
     await q(c.env, 'INSERT INTO otp_codes (id, destination, code_hash, ip, created_at, expires_at) VALUES (?,?,?,?,?,?)',
       id, destination, await hmac(c.env.OTP_KEY, `${id}:${code}`), ip(c), now, now + 10 * MIN).run();
+    if (tester) return c.json({ sent: true, useTestCode: true });
     const sent = await sendCode(c, destination, code, isEmail);
     if (!sent) fail(500, 'send_failed', 'We could not send the code. Please try again.');
     return c.json({ sent: true, ...(isDev(c.env) ? { devCode: code } : {}) });
@@ -65,8 +68,7 @@ export const auth = router()
       await q(c.env, `INSERT OR IGNORE INTO users (id, ${column}, time_zone, created_at) VALUES (?,?,?,?)`, uid(), r.destination, r.timeZone ?? 'America/New_York', now).run();
       user = await first(c.env, `SELECT * FROM users WHERE ${column} = ?`, r.destination);
     }
-    const admins = c.env.ADMIN_EMAILS.split(',').map((s) => s.trim().toLowerCase());
-    if (column === 'email' && admins.includes(r.destination) && user.role !== 'admin') {
+    if (column === 'email' && isAdminEmail(c.env, r.destination) && user.role !== 'admin') {
       await q(c.env, `UPDATE users SET role = 'admin' WHERE id = ?`, user.id).run();
     }
     const deviceId = known?.id ?? uid();

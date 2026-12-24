@@ -5,7 +5,10 @@ export interface Env {
   ENVIRONMENT: string;
   PUBLIC_API_URL: string;
   ALLOWED_ORIGINS: string;
-  ADMIN_EMAILS: string;
+  ADMIN_EMAILS?: string;
+  /** Before there is a domain to send email from: invited testers sign in with this shared code (8 to 12 digits). */
+  TEST_CODE?: string;
+  TEST_EMAILS?: string;
   /** 32 random bytes, base64. Encrypts health data. Losing it makes that data unreadable. */
   DATA_KEY: string;
   /** Random string that keys the hashes of one-time codes. */
@@ -24,6 +27,11 @@ export interface Env {
 export const MIN = 60_000;
 export const DAY = 86_400_000;
 export const isDev = (env: Env) => env.ENVIRONMENT === 'development';
+const emails = (list?: string) => (list ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+export const isAdminEmail = (env: Env, email: string) => emails(env.ADMIN_EMAILS).includes(email);
+/** Only invited people can sign in. A code shorter than 8 digits is ignored because it could be guessed. */
+export const isTestVersion = (env: Env) => /^\d{8,12}$/.test(env.TEST_CODE ?? '');
+export const isTester = (env: Env, email: string) => isTestVersion(env) && (isAdminEmail(env, email) || emails(env.TEST_EMAILS).includes(email));
 export const uid = () => crypto.randomUUID();
 
 export function fail(status: 400 | 401 | 403 | 404 | 409 | 429 | 500, code: string, message: string): never {

@@ -152,7 +152,7 @@ function Audit() {
 function Login({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
-  const [sent, setSent] = useState<{ devCode?: string } | null>(null);
+  const [sent, setSent] = useState<{ devCode?: string; useTestCode?: boolean } | null>(null);
   const [error, setError] = useState('');
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -170,10 +170,10 @@ function Login({ onDone }: { onDone: () => void }) {
   return (
     <form className="panel login" onSubmit={submit}><h1>MED ALERT Staff</h1>
       <label>Work email<input type="email" required value={email} disabled={!!sent} onChange={(e) => setEmail(e.target.value)} /></label>
-      {sent && <label>6-digit code<input inputMode="numeric" autoFocus required value={code} onChange={(e) => setCode(e.target.value)} /></label>}
+      {sent && <label>{sent.useTestCode ? 'Test code' : '6-digit code'}<input inputMode="numeric" autoFocus required value={code} onChange={(e) => setCode(e.target.value)} /></label>}
       {sent?.devCode && <div className="note">Test mode. Your code is {sent.devCode}.</div>}
       {error && <div className="error" role="alert">{error}</div>}
-      <button className="main">{sent ? 'Sign in' : 'Send code'}</button></form>
+      <button className="main">{sent ? 'Sign in' : 'Continue'}</button></form>
   );
 }
 

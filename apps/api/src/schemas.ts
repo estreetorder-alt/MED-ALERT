@@ -25,7 +25,7 @@ export const location = z.object({
 });
 export const destination = z.object({ destination: z.union([email, phone], 'Enter a valid email address or phone number.') });
 export const verify = destination.extend({
-  code: z.string().trim().regex(/^\d{6}$/, 'must be 6 digits'),
+  code: z.string().trim().regex(/^\d{6,12}$/, 'must be 6 to 12 digits'),
   installId: z.string().min(8).max(100), deviceName: name(), platform: z.enum(['ios', 'android', 'web']),
   timeZone: timeZone.optional(), replaceDeviceId: z.string().optional(),
 });
