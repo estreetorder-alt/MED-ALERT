@@ -37,6 +37,7 @@ function Navigator() {
         <Stack.Screen name="circle" options={{ title: 'My Circle' }} />
         <Stack.Screen name="medical" options={{ title: 'Medical Profile' }} />
         <Stack.Screen name="devices" options={{ title: 'Device Hub' }} />
+        <Stack.Screen name="device" options={{ title: 'Device' }} />
         <Stack.Screen name="readings" options={{ title: 'Health Readings' }} />
         <Stack.Screen name="settings" options={{ title: 'Settings' }} />
       </Stack.Protected>

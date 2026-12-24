@@ -15,6 +15,14 @@ export const GATT = {
   blood_glucose: { service: 0x1808, measurement: 0x2a18 },
   oxygen_saturation: { service: 0x1822, measurement: 0x2a5e },
 } as const;
+/** Oximeters that stream send this one instead of 0x2A5E. It carries no time. */
+export const OXIMETER_LIVE = 0x2a5f;
+/** Glucose meters send stored readings only after this command: report the last record. */
+export const GLUCOSE_CONTROL = { characteristic: 0x2a52, lastRecord: [0x01, 0x06] } as const;
+/** Doors, movement sensors and buttons that broadcast in the open BTHome format, such as Shelly BLU. */
+export const BTHOME_SERVICE = 0xfcd2;
+/** The service most simple key-finder buttons use to report a press. */
+export const BUTTON_SERVICE = 0xffe0;
 export const BATTERY = { service: 0x180f, measurement: 0x2a19 } as const;
 
 const round = (n: number, places: number) => Number(n.toFixed(places));
@@ -44,7 +52,7 @@ function dateTime(v: DataView, at: number): number | null {
 }
 
 /** Decode one characteristic value. Returns null when the device reported no usable value. */
-export function decodeGatt(type: keyof typeof GATT, bytes: Uint8Array): Reading | null {
+export function decodeGatt(type: keyof typeof GATT, bytes: Uint8Array, live = false): Reading | null {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   try {
     const flags = v.getUint8(0);
@@ -97,7 +105,7 @@ export function decodeGatt(type: keyof typeof GATT, bytes: Uint8Array): Reading 
       case 'oxygen_saturation': {
         const value = sfloat(v.getUint16(1, true));
         if (value === null) return null;
-        return { type, values: { value }, unit: '%', measuredAt: flags & 1 ? dateTime(v, 5) : null };
+        return { type, values: { value }, unit: '%', measuredAt: !live && flags & 1 ? dateTime(v, 5) : null };
       }
     }
   } catch (e) {

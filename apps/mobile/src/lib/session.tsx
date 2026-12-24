@@ -2,7 +2,9 @@ import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, 
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { api, ApiError, cache, clearPending, flushAnswers, getToken, setSignedOutHandler, setToken } from './api';
+import { deviceWatch } from '../../modules/device-watch';
 import { dropBrowserPush, startServiceWorker } from './browser';
+import { forgetHealthConnect, syncHealthConnect } from './health-connect';
 import { stopLive } from './live';
 import { forgetPhotos } from './photos';
 import { clearPhoneReminders, ringNewAlerts, syncPhone } from './reminders';
@@ -33,12 +35,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setVersion((v) => v + 1);
     // Kept on the phone so an SOS can still text and call them without internet.
     await api('GET', '/me/contacts').then((c) => cache.set('/me/contacts', c)).catch(() => {});
+    deviceWatch?.resume();
+    syncHealthConnect().catch((e) => { if (!(e instanceof ApiError)) console.warn('Health Connect sync failed', e); });
     await syncPhone().catch((e) => { if (!(e instanceof ApiError)) console.warn('Reminder sync failed', e); });
   }, []);
   const leave = useCallback(async () => {
     setStatus('out');
     forgetPhotos();
-    await Promise.all([setToken(null), cache.clear(), clearPending(), clearPhoneReminders(), stopLive().catch(() => {}), dropBrowserPush().catch(() => {})]);
+    deviceWatch?.clear();
+    await Promise.all([setToken(null), cache.clear(), clearPending(), clearPhoneReminders(), forgetHealthConnect(), stopLive().catch(() => {}), dropBrowserPush().catch(() => {})]);
   }, []);
 
   useEffect(() => {

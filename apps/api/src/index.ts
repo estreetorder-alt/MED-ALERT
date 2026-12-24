@@ -2,13 +2,16 @@ import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
 import { router } from './app';
+import { syncDue } from './cloud';
 import { tick } from './engine';
 import type { Env } from './env';
 import { withProviders } from './providers';
 import { admin } from './routes/admin';
 import { auth } from './routes/auth';
 import { circle } from './routes/circle';
+import { connect } from './routes/connect';
 import { devices, measurements } from './routes/devices';
+import { link } from './routes/link';
 import { me } from './routes/me';
 import { medications } from './routes/medications';
 import { hooks, open } from './routes/public';
@@ -48,8 +51,13 @@ app.route('/v1/photos', photos);
 app.route('/v1/admin', admin);
 app.route('/hooks', hooks);
 app.route('/r', responder);
+app.route('/d', link);
+app.route('/connect', connect);
+
+/** Must match wrangler.jsonc. */
+const SYNC_CRON = '*/2 * * * *';
 
 export default {
   fetch: async (request, env, ctx) => app.fetch(request, await withProviders(env), ctx),
-  scheduled: (event, env, ctx) => ctx.waitUntil(withProviders(env).then((e) => tick(e, event.scheduledTime))),
+  scheduled: (event, env, ctx) => ctx.waitUntil(withProviders(env).then((e) => (event.cron === SYNC_CRON ? syncDue : tick)(e, event.scheduledTime))),
 } satisfies ExportedHandler<Env>;

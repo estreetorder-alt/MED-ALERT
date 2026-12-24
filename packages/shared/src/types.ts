@@ -1,4 +1,4 @@
-import type { Compatibility, DeviceCategory } from './events';
+import type { CloudRoute, Compatibility, DeviceCategory, DeviceRoute } from './events';
 import type { MeasurementType } from './measurements';
 
 /** API response shapes shared by the server and every client. Times are epoch milliseconds. */
@@ -65,16 +65,23 @@ export interface Dose {
 }
 export interface Measurement {
   id: string; type: MeasurementType; values: Record<string, number>; unit: string;
-  measuredAt: number; receivedAt: number; source: string;
+  measuredAt: number; receivedAt: number; source: string; note?: string;
 }
 export interface DeviceModel {
   id: string; manufacturer: string; model: string; category: DeviceCategory; platforms: string; method: string;
-  capabilities: string[]; permissions: string; compatibility: Compatibility; limitations: string; testing: string;
+  capabilities: string[]; permissions: string; compatibility: Compatibility; limitations: string; testing: string; routes: DeviceRoute[];
 }
 export interface HealthDevice {
   id: string; modelId: string; name: string; category: DeviceCategory; compatibility: Compatibility;
   connected: boolean | null; battery: number | null; lastSyncAt: number | null; lastError: string | null; capabilities: string[];
+  routes: DeviceRoute[]; hardwareId: string | null;
+  /** A private link exists. The address itself is only shown when it is made. */
+  linked: boolean;
+  /** The maker's account it reads from. */
+  cloud: CloudRoute | null;
 }
+/** A maker's account the person can sign in to. Off until staff connect it under Providers. */
+export interface CloudOption { kind: CloudRoute; name: string; available: boolean }
 export interface MedicalProfile {
   fullName: string; dateOfBirth: string; bloodGroup: string; allergies: string; conditions: string;
   doctorName: string; doctorPhone: string; emergencyInstructions: string;

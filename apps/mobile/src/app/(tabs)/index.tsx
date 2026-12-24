@@ -16,7 +16,7 @@ const ACTIVITY: Record<string, [string, IconName]> = {
   MEDICATION_CONFIRMED: ['Medication taken', 'medkit'], MEDICATION_SKIPPED: ['Medication skipped', 'remove-circle'], MEDICATION_SNOOZED: ['Medication reminder delayed', 'time'],
   MEDICATION_MISSED: ['Medication not confirmed', 'alert-circle'], SOS_ACTIVATED: ['SOS sent', 'warning'], SOS_CANCELLED: ['SOS cancelled', 'close-circle'], SOS_RESOLVED: ['SOS resolved', 'checkmark-circle'],
   FALL_DETECTED: ['Possible fall reported', 'warning'], DEVICE_CONNECTED: ['Device connected', 'bluetooth'], DEVICE_DISCONNECTED: ['Device disconnected', 'bluetooth'],
-  DEVICE_BATTERY_LOW: ['Device battery low', 'battery-dead'], HEALTH_MEASUREMENT_RECEIVED: ['Health reading saved', 'pulse'], DEVICE_SYNC_FAILED: ['Device sync failed', 'alert-circle'],
+  DEVICE_BATTERY_LOW: ['Device battery low', 'battery-dead'], HEALTH_MEASUREMENT_RECEIVED: ['Health reading saved', 'pulse'], DEVICE_SYNC_FAILED: ['Device sync failed', 'alert-circle'], HOME_ACTIVITY: ['Activity at home', 'home'],
 };
 
 export default function HomeScreen() {

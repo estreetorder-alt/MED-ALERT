@@ -32,10 +32,13 @@ Last updated 2026-12-24.
 | iPhone app | Runs from the Home Screen through Safari. App Store version needs a paid Apple account | Code compiles to JavaScript for iOS |
 | Reminders and answer buttons on a phone | Implemented, awaiting a phone test | None on a phone. Check on Android 14 and later that reminders ring on time, because exact alarms are off there until the person allows them. |
 | Answering from a watch | Experimental, awaiting hardware | None |
-| Bluetooth monitors | Partly implemented | Decoders tested with sample data. No Bluetooth connection code yet. |
+| Bluetooth monitors (pressure, glucose, oxygen, temperature, weight, heart rate) | Built, awaiting a real device | Decoders tested with sample data; browser version run against a simulated monitor |
 | Native Apple Watch and Wear OS apps | Not started | |
-| Rings, trackers, pendants, buttons, home sensors | Not supported yet | Each needs manufacturer access or chosen hardware |
-| Fall detection | The server accepts fall events; nothing sends them yet | API tests |
+| Bluetooth emergency buttons, door and motion sensors (Android) | Built, awaiting a real device | Unit tests of the BTHome decoder and press handling; compiles. Needs a check that Android keeps listening for days with the app closed. |
+| Private link for hubs, GPS pendants (Traccar) and Apple Watch Shortcuts | Built, awaiting a real device | API tests |
+| Health Connect (Samsung, Garmin, Fitbit, Oura and others) | Built, awaiting a phone test | Compiles only |
+| Oura, Fitbit/Pixel Watch and Withings accounts | Built, awaiting developer keys | API tests with simulated makers |
+| Fall detection | Accepted from pendants and hubs. Not from watches: that needs a native watch app | API tests |
 | Subscriptions and payments | Not started | Prices not decided |
 
 ## Order of work
@@ -43,7 +46,7 @@ Last updated 2026-12-24.
 1. Deploy, then build for one iPhone and one Android phone. Test reminders locked, closed, in battery saver and offline.
 2. Real email and text delivery.
 3. Native watch apps.
-4. Bluetooth connection for one blood pressure monitor and one oximeter.
+4. Try one real device of each kind, then mark that model as tested.
 5. Independent security review, accessibility testing with older adults.
 
 ## Decisions
@@ -51,3 +54,4 @@ Last updated 2026-12-24.
 - 2026-12-23: Cloudflare for the database (chosen by Snapect). Website also on Cloudflare instead of Vercel, to keep one account and one bill.
 - 2026-12-23: No black anywhere. 2026-12-24: bright sky blue instead of the darker blue.
 - 2026-12-24: Everything stays on Cloudflare (Snapect). Passwords added at their request; the hash uses fewer rounds than usual because Workers Free allows 10 ms of CPU, so a secret outside the database is mixed in.
+- 2026-12-24: Every device on the list gets the most direct free connection there is (Snapect asked for all of them). Nothing is marked above Experimental until a real one has been tried. Paid routes not used: Google's yearly security assessment (needed beyond 100 Fitbit accounts), Withings ECG lists, Apple Developer account.

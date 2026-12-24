@@ -23,7 +23,7 @@ h2{font-size:18px;margin:0 0 6px}p{margin:6px 0}.muted{color:${k.textMuted}}
 dt{font-weight:700;margin-top:8px}dd{margin:0;white-space:pre-wrap}`;
 
 /** `refresh`: reload every this many seconds, so an open SOS stays current without JavaScript. */
-const page = (c: Ctx, title: string, content: unknown, status: 200 | 404 = 200, refresh = 0) => {
+export const page = (c: Ctx, title: string, content: unknown, status: 200 | 404 = 200, refresh = 0) => {
   c.header('cache-control', 'no-store');
   c.header('referrer-policy', 'no-referrer');
   c.header('x-robots-tag', 'noindex');

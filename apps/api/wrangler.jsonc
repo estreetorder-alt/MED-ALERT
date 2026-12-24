@@ -3,7 +3,7 @@
   "name": "medalert-api",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  "triggers": { "crons": ["* * * * *"] },
+  "triggers": { "crons": ["* * * * *", "*/2 * * * *"] },
   "observability": { "enabled": true },
   "d1_databases": [
     { "binding": "DB", "database_name": "medalert", "database_id": "REPLACE_AFTER_wrangler_d1_create", "migrations_dir": "migrations" }

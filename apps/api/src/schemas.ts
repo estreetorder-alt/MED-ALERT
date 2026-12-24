@@ -91,10 +91,12 @@ export const medicalProfile = z.object({
   allergies: text(2000), conditions: text(2000), doctorName: text(120), doctorPhone: text(40), emergencyInstructions: text(2000),
 });
 export const reading = z.object({
-  type: z.enum(['blood_pressure', 'blood_glucose', 'oxygen_saturation', 'temperature', 'weight', 'heart_rate']),
-  values: z.record(z.string(), z.number()), unit: z.string().max(10), measuredAt: z.number().int().nullable(),
+  type: z.enum(['blood_pressure', 'blood_glucose', 'oxygen_saturation', 'temperature', 'weight', 'heart_rate', 'ecg']),
+  values: z.record(z.string(), z.number()), unit: z.string().max(10), note: text(120).optional(), measuredAt: z.number().int().nullable(),
 });
 export const manualReading = z.object({ eventId, reading });
+/** Each reading takes three database statements, and Workers Free allows 50 per request. */
+export const readings = z.object({ readings: z.array(z.object({ eventId, reading })).min(1).max(12) });
 export const newDevice = z.object({ modelId: z.string(), name: name(60), hardwareId: z.string().max(100).nullable().default(null) });
 export const deviceEvent = z.object({
   eventId, type: z.enum(['SOS_ACTIVATED', 'FALL_DETECTED', 'DEVICE_CONNECTED', 'DEVICE_DISCONNECTED', 'DEVICE_BATTERY_LOW', 'HEALTH_MEASUREMENT_RECEIVED', 'DEVICE_SYNC_FAILED']),

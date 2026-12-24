@@ -169,7 +169,7 @@ function Audit() {
 }
 
 interface Field { key: string; label: string; secret: boolean; long: boolean }
-interface Provider { kind: string; name: string; channel: 'sms' | 'email' | 'push'; help: string; fields: Field[]; connected: { hint: string; sender: string | null; active: boolean; note: string } | null }
+interface Provider { kind: string; name: string; channel: 'sms' | 'email' | 'push' | 'devices'; help: string; returnAddress?: string | null; fields: Field[]; connected: { hint: string; sender: string | null; active: boolean; note: string } | null }
 interface Sender { value: string; label: string; usable: boolean; note: string }
 
 function Providers({ hasPassword }: { hasPassword: boolean }) {
@@ -183,6 +183,7 @@ function Providers({ hasPassword }: { hasPassword: boolean }) {
       {group('Text messages', 'Used for alerts to contacts. One number sends at a time. The provider bills you for each text.', 'sms')}
       {group('Email', 'Used for alerts, sign-up codes and forgotten passwords.', 'email')}
       {group('Android alerts', 'Makes the Android app ring when it is closed. Free from Google.', 'push')}
+      {group('Device makers', 'Lets people connect an account with a maker, so its readings arrive by themselves. Register MED ALERT with the maker first, then paste the two keys here.', 'devices')}
       <p className="muted">Keys are encrypted and never shown again. Only administrators can see this page, and every change is recorded in Staff activity. A change can take 30 seconds to reach every part of the system.</p>
     </Page>
   );
@@ -202,6 +203,7 @@ function ProviderCard({ p, reload, hasPassword }: { p: Provider; reload: () => v
   const path = `/admin/providers/${p.kind}`;
   const on = p.connected;
   const push = p.channel === 'push';
+  const maker = p.channel === 'devices';
   const kind = p.channel === 'sms' ? 'number' : 'address';
   const confirm = hasPassword && <label>Your dashboard password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>;
   const connect = (e: FormEvent) => {
@@ -209,6 +211,7 @@ function ProviderCard({ p, reload, hasPassword }: { p: Provider; reload: () => v
     run(async () => {
       const r = await api('POST', path, { fields, password }) as { senders: Sender[] };
       setSenders(r.senders); setOpen(false); setFields({}); setPassword(''); reload();
+      if (maker) return 'Connected. People can now sign in to this maker in the app, under Devices.';
       if (push) return 'Connected. Alerts can now reach Android phones that have the newest app.';
       const usable = r.senders.filter((s) => s.usable).length;
       return usable === 0 ? `Connected, but there is no ${kind} on this account that can send yet.` : usable === 1 ? 'Connected and ready.' : `Connected. Choose the ${kind} to send from.`;
@@ -218,18 +221,19 @@ function ProviderCard({ p, reload, hasPassword }: { p: Provider; reload: () => v
   return (
     <section className="panel">
       <div className="bar"><h2 style={{ marginRight: 'auto' }}>{p.name}</h2><span className={`state ${on?.active ? 'good' : 'muted'}`}>{on?.active ? 'In use' : on ? 'Connected, not in use' : 'Not connected'}</span></div>
-      {on && (push ? <div>Project: <strong>{on.hint}</strong></div> : <div>Sends from: <strong>{on.sender ?? `no ${kind} chosen`}</strong><br /><span className="muted">Key ending in {on.hint}</span></div>)}
+      {on && (maker ? <div className="muted">Key ending in {on.hint}</div> : push ? <div>Project: <strong>{on.hint}</strong></div> : <div>Sends from: <strong>{on.sender ?? `no ${kind} chosen`}</strong><br /><span className="muted">Key ending in {on.hint}</span></div>)}
       {on?.note && <div className="note">{on.note}</div>}
-      {on && !push && (senders
+      {on && !push && !maker && (senders
         ? <div className="senders">{senders.length ? senders.map((s) => (
             <div className="bar" key={s.value}><span style={{ marginRight: 'auto' }}>{s.label}{s.note && <span className="muted">. {s.note}</span>}</span>
               {s.value === on.sender && on.active ? <span className="state good">In use</span> : <button disabled={busy || !s.usable} onClick={() => choose(s.value)}>Use this {kind}</button>}</div>
           )) : <p className="muted">Nothing found on this account.</p>}</div>
         : <button disabled={busy} onClick={() => run(async () => { setSenders((await api('GET', `${path}/senders`) as { senders: Sender[] }).senders); })}>Show my {kind === 'number' ? 'numbers' : 'addresses'}</button>)}
-      {on?.sender && !push && <form className="bar" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('POST', `${path}/test`, { to }); return 'Sent. Check that it arrived.'; }); }}>
+      {on?.sender && !push && !maker && <form className="bar" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('POST', `${path}/test`, { to }); return 'Sent. Check that it arrived.'; }); }}>
         <input style={{ flex: 1 }} required aria-label="Send a test to" placeholder={p.channel === 'sms' ? 'Mobile number, with country code' : 'Email address'} value={to} onChange={(e) => setTo(e.target.value)} /><button disabled={busy}>Send a test</button></form>}
       {message && <div className={message.good ? 'okay' : 'error'} role="status">{message.text}</div>}
       {open ? <form className="fields" onSubmit={connect}><p className="muted">{p.help}</p>
+          {p.returnAddress && <label>Return address. The maker asks for it as redirect URI or callback URL<input readOnly value={p.returnAddress} onFocus={(e) => e.target.select()} /></label>}
           {p.fields.map((f) => f.long ? <label key={f.key}>{f.label}<textarea required rows={5} spellCheck={false} placeholder="Paste it here, or choose the file below" value={fields[f.key] ?? ''} onChange={(e) => setFields({ ...fields, [f.key]: e.target.value.trim() })} />
             <input type="file" accept=".json,application/json" aria-label={`Choose the ${f.label.toLowerCase()}`} onChange={async (e) => { const file = e.target.files?.[0]; if (file) { const text = (await file.text()).trim(); setFields((cur) => ({ ...cur, [f.key]: text })); } }} /></label>
             : <label key={f.key}>{f.label}<input required autoComplete="off" spellCheck={false} type={f.secret ? 'password' : 'text'} value={fields[f.key] ?? ''} onChange={(e) => setFields({ ...fields, [f.key]: e.target.value.trim() })} /></label>)}
