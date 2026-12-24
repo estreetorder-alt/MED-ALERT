@@ -41,8 +41,8 @@ export const profile = z.object({
   timeZone, pushEnabled: z.boolean(), emailEnabled: z.boolean(), shareLocationInSos: z.boolean(), showMedicationNames: z.boolean(),
 }).partial();
 export const heartbeat = z.object({
-  pushToken: z.string().max(1500).refine((t) => /^Expo(nent)?PushToken\[.{1,150}\]$/.test(t) || !!parseSubscription(t), 'is not valid').nullable(), notificationsAllowed: z.boolean(),
-  battery: z.number().int().min(0).max(100).nullable(), 
+  pushToken: z.string().max(1500).refine((t) => /^Expo(nent)?PushToken\[.{1,150}\]$/.test(t) || /^fcm:[\w:-]{20,1000}$/.test(t) || !!parseSubscription(t), 'is not valid').nullable(), notificationsAllowed: z.boolean(),
+  battery: z.number().int().min(0).max(100).nullable(), charging: z.boolean(),
   /** The phone has its own alarms set for every reminder up to this time. */
   localRemindersUntil: z.number().int().nullable(),
 }).partial();
@@ -51,7 +51,7 @@ export const contact = z.object({
   phone: z.union([phone, z.literal('').transform(() => null), z.null()]).default(null),
   email: z.union([email, z.literal('').transform(() => null), z.null()]).default(null),
   notifySos: z.boolean().default(true), notifyCheckins: z.boolean().default(true),
-  shareLocation: z.boolean().default(true), shareMedical: z.boolean().default(false),
+  shareLocation: z.boolean().default(true), shareMedical: z.boolean().default(false), shareBattery: z.boolean().default(false),
 }).refine((c) => c.phone || c.email, 'Add a phone number or an email address.');
 export const join = z.object({ code: z.string().transform((s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '')).refine((s) => s.length === 8, 'has 8 letters and numbers') });
 export const order = z.object({ ids: z.array(z.string()).max(10) });
@@ -75,6 +75,13 @@ export const medication = z.object({
   times: z.array(time).min(1, 'add at least one time').max(8).transform((t) => [...new Set(t)].sort()),
   days, timeZone, startDate: date, endDate: date.nullable().default(null), allowSkip: z.boolean().default(true), active: z.boolean().default(true),
 }).refine((m) => !m.endDate || m.endDate >= m.startDate, 'The end date is before the start date.');
+/** minutes null: until the person turns it off. */
+export const sharing = z.object({ contactIds: z.array(z.string()).max(10), minutes: z.number().int().min(15).max(24 * 60).nullable() });
+export const position = location.extend({ battery: z.number().int().min(0).max(100).optional(), charging: z.boolean().optional() });
+/** The app shrinks photos before sending. 400,000 characters is about 300 KB. */
+export const photo = z.object({
+  kind: z.enum(['profile', 'medication', 'sos']), refId: z.string().max(60).default(''), jpeg: z.string().min(100).max(400_000, 'is too large'),
+}).refine((p) => (p.kind === 'profile') === !p.refId, 'Choose what the photo belongs to.');
 export const doseAnswer = z.object({
   eventId, action: z.enum(['taken', 'later', 'skip']), doseId: z.string().optional(),
   medicationId: z.string().optional(), time: time.optional(), occurredAt,

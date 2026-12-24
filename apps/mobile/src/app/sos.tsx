@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform, Text, Vibration, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { answer, api, ApiError, cache, dropPending, newId } from '../lib/api';
+import { startLive } from '../lib/live';
 import { followLocation, type Fix } from '../lib/location';
+import { Photo, PhotoButtons, savePhoto } from '../lib/photos';
 import { useSession } from '../lib/session';
 import { Button, Card, confirm, Divider, H1, H2, Loading, P, Problem, Row, Screen, timeOf, useAction } from '../lib/ui';
 
@@ -22,7 +24,7 @@ export default function Sos() {
   const sosId = useRef<string | null>(null);
   const fix = useRef<Fix | null>(null);
 
-  const adopt = useCallback((s: SosEvent) => { sosId.current = s.id; setSos(s); setPhase('sent'); }, []);
+  const adopt = useCallback((s: SosEvent) => { sosId.current = s.id; setSos(s); setPhase('sent'); if (!s.endedAt) startLive().catch(() => {}); }, []);
 
   const send = useCallback(async () => {
     setPhase('sending');
@@ -178,6 +180,12 @@ function Active({ sos, setSos, onClose }: { sos: SosEvent | null; setSos: (s: So
         )}
         {sos.endedAt ? <Button label="Close" onPress={onClose} /> : <>
           <Button kind="success" icon="checkmark-circle" label="I'm safe now" busy={busy} onPress={() => end('resolve')} />
+          <Card>
+            <H2>Show them what is happening</H2>
+            {sos.photos.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{sos.photos.map((id) => <Photo key={id} id={id} label="Photo in this SOS" size={96} />)}</View>}
+            {sos.photos.length < 6 ? <PhotoButtons onPhoto={async (jpeg) => { await savePhoto('sos', jpeg, sos.id); setSos(await api<SosEvent>('GET', `/sos/${sos.id}`)); }} /> : <P>You have added the most photos an SOS can hold.</P>}
+            <P muted>Contacts see photos on the alert page until the SOS is closed.</P>
+          </Card>
           <Button kind="secondary" label="Sent by accident" disabled={busy} onPress={() => confirm('Cancel the SOS?', 'We will tell your contacts it was an accident.', 'Cancel SOS', () => end('cancel'))} />
           <Button kind="secondary" label="Back to Home" onPress={onClose} />
         </>}

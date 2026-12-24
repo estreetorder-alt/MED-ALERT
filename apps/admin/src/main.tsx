@@ -50,7 +50,7 @@ function Overview() {
   return (
     <Page title="Overview" error={error}>
       {d.environment !== 'production' && <div className="note">Test mode. Messages are simulated and nobody receives them.</div>}
-      {!d.messaging.email && !d.messaging.sms && <div className="error">No email or text provider is set up. Emergency contacts cannot be reached.</div>}
+      <Ready messaging={d.messaging} />
       <div className="tiles">
         {([['Open SOS', d.openSos], ['Open missed check-ins, 24 h', d.openMissed], ['Failed messages, 24 h', d.failed24], ['Open support requests', d.support], ['Active users, 7 days', d.activeWeek], ['All users', d.users]] as [string, number][])
           .map(([l, n]) => <div className="tile" key={l}><b>{n.toLocaleString()}</b><span>{l}</span></div>)}
@@ -68,6 +68,21 @@ function Overview() {
           <Table rows={d.integrations} columns={[['Model', (r: any) => `${r.manufacturer}: ${r.model}`], ['Devices', (r: any) => r.devices], ['With errors', (r: any) => r.with_errors]]} empty="No devices connected yet." /></section>
       </div>
     </Page>
+  );
+}
+
+/** What still has to be connected before the public can rely on it. Hidden once everything is. */
+function Ready({ messaging }: { messaging: Record<'email' | 'sms' | 'android', boolean> }) {
+  const items: [boolean, string, string][] = [
+    [messaging.email, 'Email', 'Without it, sign-ups are not confirmed, forgotten passwords need you, and contacts without the app get no email.'],
+    [messaging.sms, 'Text messages', 'Without it, contacts who do not have the app get no text.'],
+    [messaging.android, 'Android alerts', 'Without it, alerts from others reach a closed Android app late.'],
+  ];
+  if (items.every(([ok]) => ok)) return null;
+  return (
+    <section className="panel"><h2>Before you open to the public</h2>
+      <ul className="ready">{items.map(([ok, name, why]) => <li key={name}><span className={`state ${ok ? 'good' : 'bad'}`}>{ok ? 'Connected' : 'Not connected'}</span><div><b>{name}</b>{!ok && <p className="muted">{why}</p>}</div></li>)}</ul>
+      <p className="muted">An administrator connects these under Providers.</p></section>
   );
 }
 
@@ -153,8 +168,8 @@ function Audit() {
   return <Page title="Staff activity" error={error}><section className="panel"><Table rows={data} empty="No activity." columns={[['When', (r) => when(r.at)], ['Staff member', (r) => r.actor || r.email], ['Action', (r) => words(r.action)], ['Target', (r) => r.target], ['Detail', (r) => r.detail]]} /></section></Page>;
 }
 
-interface Field { key: string; label: string; secret: boolean }
-interface Provider { kind: string; name: string; channel: 'sms' | 'email'; help: string; fields: Field[]; connected: { hint: string; sender: string | null; active: boolean; note: string } | null }
+interface Field { key: string; label: string; secret: boolean; long: boolean }
+interface Provider { kind: string; name: string; channel: 'sms' | 'email' | 'push'; help: string; fields: Field[]; connected: { hint: string; sender: string | null; active: boolean; note: string } | null }
 interface Sender { value: string; label: string; usable: boolean; note: string }
 
 function Providers({ hasPassword }: { hasPassword: boolean }) {
@@ -167,6 +182,7 @@ function Providers({ hasPassword }: { hasPassword: boolean }) {
     <Page title="Providers" error={error}>
       {group('Text messages', 'Used for alerts to contacts. One number sends at a time. The provider bills you for each text.', 'sms')}
       {group('Email', 'Used for alerts, sign-up codes and forgotten passwords.', 'email')}
+      {group('Android alerts', 'Makes the Android app ring when it is closed. Free from Google.', 'push')}
       <p className="muted">Keys are encrypted and never shown again. Only administrators can see this page, and every change is recorded in Staff activity. A change can take 30 seconds to reach every part of the system.</p>
     </Page>
   );
@@ -185,6 +201,7 @@ function ProviderCard({ p, reload, hasPassword }: { p: Provider; reload: () => v
   };
   const path = `/admin/providers/${p.kind}`;
   const on = p.connected;
+  const push = p.channel === 'push';
   const kind = p.channel === 'sms' ? 'number' : 'address';
   const confirm = hasPassword && <label>Your dashboard password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>;
   const connect = (e: FormEvent) => {
@@ -192,6 +209,7 @@ function ProviderCard({ p, reload, hasPassword }: { p: Provider; reload: () => v
     run(async () => {
       const r = await api('POST', path, { fields, password }) as { senders: Sender[] };
       setSenders(r.senders); setOpen(false); setFields({}); setPassword(''); reload();
+      if (push) return 'Connected. Alerts can now reach Android phones that have the newest app.';
       const usable = r.senders.filter((s) => s.usable).length;
       return usable === 0 ? `Connected, but there is no ${kind} on this account that can send yet.` : usable === 1 ? 'Connected and ready.' : `Connected. Choose the ${kind} to send from.`;
     });
@@ -200,19 +218,21 @@ function ProviderCard({ p, reload, hasPassword }: { p: Provider; reload: () => v
   return (
     <section className="panel">
       <div className="bar"><h2 style={{ marginRight: 'auto' }}>{p.name}</h2><span className={`state ${on?.active ? 'good' : 'muted'}`}>{on?.active ? 'In use' : on ? 'Connected, not in use' : 'Not connected'}</span></div>
-      {on && <div>Sends from: <strong>{on.sender ?? `no ${kind} chosen`}</strong><br /><span className="muted">Key ending in {on.hint}</span></div>}
+      {on && (push ? <div>Project: <strong>{on.hint}</strong></div> : <div>Sends from: <strong>{on.sender ?? `no ${kind} chosen`}</strong><br /><span className="muted">Key ending in {on.hint}</span></div>)}
       {on?.note && <div className="note">{on.note}</div>}
-      {on && (senders
+      {on && !push && (senders
         ? <div className="senders">{senders.length ? senders.map((s) => (
             <div className="bar" key={s.value}><span style={{ marginRight: 'auto' }}>{s.label}{s.note && <span className="muted">. {s.note}</span>}</span>
               {s.value === on.sender && on.active ? <span className="state good">In use</span> : <button disabled={busy || !s.usable} onClick={() => choose(s.value)}>Use this {kind}</button>}</div>
           )) : <p className="muted">Nothing found on this account.</p>}</div>
         : <button disabled={busy} onClick={() => run(async () => { setSenders((await api('GET', `${path}/senders`) as { senders: Sender[] }).senders); })}>Show my {kind === 'number' ? 'numbers' : 'addresses'}</button>)}
-      {on?.sender && <form className="bar" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('POST', `${path}/test`, { to }); return 'Sent. Check that it arrived.'; }); }}>
+      {on?.sender && !push && <form className="bar" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('POST', `${path}/test`, { to }); return 'Sent. Check that it arrived.'; }); }}>
         <input style={{ flex: 1 }} required aria-label="Send a test to" placeholder={p.channel === 'sms' ? 'Mobile number, with country code' : 'Email address'} value={to} onChange={(e) => setTo(e.target.value)} /><button disabled={busy}>Send a test</button></form>}
       {message && <div className={message.good ? 'okay' : 'error'} role="status">{message.text}</div>}
       {open ? <form className="fields" onSubmit={connect}><p className="muted">{p.help}</p>
-          {p.fields.map((f) => <label key={f.key}>{f.label}<input required autoComplete="off" spellCheck={false} type={f.secret ? 'password' : 'text'} value={fields[f.key] ?? ''} onChange={(e) => setFields({ ...fields, [f.key]: e.target.value.trim() })} /></label>)}
+          {p.fields.map((f) => f.long ? <label key={f.key}>{f.label}<textarea required rows={5} spellCheck={false} placeholder="Paste it here, or choose the file below" value={fields[f.key] ?? ''} onChange={(e) => setFields({ ...fields, [f.key]: e.target.value.trim() })} />
+            <input type="file" accept=".json,application/json" aria-label={`Choose the ${f.label.toLowerCase()}`} onChange={async (e) => { const file = e.target.files?.[0]; if (file) { const text = (await file.text()).trim(); setFields((cur) => ({ ...cur, [f.key]: text })); } }} /></label>
+            : <label key={f.key}>{f.label}<input required autoComplete="off" spellCheck={false} type={f.secret ? 'password' : 'text'} value={fields[f.key] ?? ''} onChange={(e) => setFields({ ...fields, [f.key]: e.target.value.trim() })} /></label>)}
           {confirm}
           <div className="bar"><button className="main" disabled={busy}>{busy ? 'Checking' : 'Connect'}</button><button type="button" onClick={() => setOpen(false)}>Cancel</button>
             {on && <button type="button" className="danger" disabled={busy} onClick={() => run(async () => { await api('POST', `${path}/disconnect`, { password }); setSenders(null); setOpen(false); reload(); return 'Disconnected.'; })}>Disconnect</button>}</div></form>

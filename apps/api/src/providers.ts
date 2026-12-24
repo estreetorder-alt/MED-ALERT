@@ -1,5 +1,6 @@
 import { open } from './crypto';
 import { all, fail, isDev, type Env } from './env';
+import { accessToken, forgetToken, parseAccount } from './fcm';
 import { checkGmail, SmtpError } from './smtp';
 
 /**
@@ -11,8 +12,10 @@ export interface Sender { value: string; label: string; usable: boolean; note: s
 export interface Checked { senders: Sender[]; note: string }
 type Fields = Record<string, string>;
 interface Provider {
-  name: string; channel: 'sms' | 'email'; help: string;
-  fields: { key: string; label: string; secret: boolean; pattern: RegExp }[];
+  name: string; channel: 'sms' | 'email' | 'push'; help: string;
+  fields: { key: string; label: string; secret: boolean; pattern: RegExp; long?: boolean }[];
+  /** What staff see to tell accounts apart. Without this it is the end of the key. */
+  hint?(f: Fields): string;
   check(f: Fields): Promise<Checked>;
   settings(f: Fields, sender: string): Partial<Env>;
 }
@@ -82,11 +85,24 @@ export const PROVIDERS: Record<string, Provider> = {
     },
     settings: (f, sender) => ({ RESEND_API_KEY: f.apiKey, EMAIL_FROM: sender }),
   },
+  firebase: {
+    name: 'Google Firebase', channel: 'push', help: 'In the Firebase console open Project settings, then Service accounts, and choose Generate new private key. Open the downloaded file and paste everything in it here.',
+    fields: [{ key: 'account', label: 'Service account file', secret: true, long: true, pattern: /^\{[\s\S]+\}$/ }],
+    hint: (f) => parseAccount(f.account!)?.project_id ?? '',
+    async check(f) {
+      const account = parseAccount(f.account!) ?? fail(400, 'invalid', 'This is not a service account file. Copy everything in the downloaded file, from the first { to the last }.');
+      forgetToken();
+      await accessToken(account, AbortSignal.timeout(10_000)).catch(() => fail(400, 'bad_key', 'Google did not accept this file. Generate a new private key and try again.'));
+      return { note: '', senders: [{ value: account.project_id, label: account.project_id, usable: true, note: '' }] };
+    },
+    settings: (f) => ({ FIREBASE_ACCOUNT: f.account }),
+  },
 };
 /** Clears a channel, so keys from two providers are never mixed. */
 export const NONE = {
   sms: { TWILIO_ACCOUNT_SID: undefined, TWILIO_AUTH_TOKEN: undefined, TWILIO_FROM: undefined, TELNYX_API_KEY: undefined, TELNYX_FROM: undefined },
   email: { RESEND_API_KEY: undefined, EMAIL_FROM: undefined, GMAIL_ADDRESS: undefined, GMAIL_APP_PASSWORD: undefined },
+  push: { FIREBASE_ACCOUNT: undefined },
 };
 
 export const readKeys = (env: Env, row: { data_enc: string }) => open<Fields>(env, 'providers', row.data_enc);

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '../lib/api';
 import { NEW_PLAN, planBody, PlanPicker } from '../lib/plan';
+import { canPickContact, pickContact } from '../lib/pick-contact';
 import { ReminderCard, useReminderState } from '../lib/reminder-card';
 import { useLoad, useSession } from '../lib/session';
 import { Button, Field, H1, Loading, P, Problem, Screen, useAction } from '../lib/ui';
@@ -41,6 +42,7 @@ export default function Welcome() {
         {step === 1 && <>
           <H1>Who should we contact if you need help?</H1>
           <P>Choose someone who can answer quickly. They do not need the app. Please let them know you added them.</P>
+          {canPickContact && <Button kind="secondary" icon="people" label="Choose from my phone" busy={busy} onPress={() => run(async () => { const c = await pickContact(); if (c) setContact(c); })} />}
           <Field label="Their name" value={contact.name} onChangeText={(v) => setContact({ ...contact, name: v })} />
           <Field label="Their mobile number" value={contact.phone} onChangeText={(v) => setContact({ ...contact, phone: v })} inputMode="tel" />
           <Field label="Their email" value={contact.email} onChangeText={(v) => setContact({ ...contact, email: v })} inputMode="email" autoCapitalize="none" />

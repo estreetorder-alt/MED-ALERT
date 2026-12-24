@@ -1,7 +1,7 @@
 import { nextOccurrence, zonedToUtc, type Checkin, type MissReason, type SosEvent } from '@medalert/shared';
 import { randomToken } from './crypto';
 import { all, bit, DAY, fail, first, MIN, q, uid, type Env } from './env';
-import { channelsAvailable, checkPushReceipts, deliver, pushToUser, queue, type Guard, type Message } from './notify';
+import { channelsAvailable, checkPushReceipts, deliver, linkedPush, pushToUser, queue, type Guard, type Message } from './notify';
 
 /** How early "I'm okay" may answer the next check-in. */
 const EARLY = 120 * MIN;
@@ -33,11 +33,7 @@ export async function contactMessages(
   m: Omit<Message, 'channel' | 'target'>, url?: string,
 ): Promise<Message[]> {
   const can = channelsAvailable(env);
-  // Their own reminder setting does not apply here: this is about someone else needing help.
-  const app: Message[] = c.linked_user_id
-    ? (await all(env, 'SELECT id, push_token FROM login_devices WHERE user_id = ? AND push_token IS NOT NULL', c.linked_user_id))
-        .map((d) => ({ ...m, channel: 'push', target: d.push_token, data: { url }, dedupeKey: `${m.dedupeKey}:app:${d.id}` }))
-    : [];
+  const app = c.linked_user_id ? await linkedPush(env, c.linked_user_id, { ...m, data: { url } }) : [];
   const out: Message[] = [];
   if (c.phone && (can.sms || (!c.email && !app.length))) out.push({ ...m, channel: 'sms', target: c.phone, dedupeKey: `${m.dedupeKey}:sms` });
   if (c.email && (can.email || (!out.length && !app.length))) out.push({ ...m, channel: 'email', target: c.email, dedupeKey: `${m.dedupeKey}:email` });
@@ -336,6 +332,7 @@ export async function sosDto(env: Env, s: any, now: number): Promise<SosEvent> {
       lat: s.lat, lng: s.lng, accuracy: s.accuracy, at: s.location_at, current: !s.ended_at && now - s.location_at <= LOCATION_CURRENT,
     },
     recipients,
+    photos: (await all(env, `SELECT id FROM photos WHERE user_id = ? AND kind = 'sos' AND ref_id = ? ORDER BY created_at`, s.user_id, s.id)).map((p) => p.id),
   };
 }
 
@@ -445,6 +442,8 @@ export async function tick(env: Env, now: number) {
   }
   await each(await all(env, 'SELECT * FROM doses WHERE next_action_at <= ? ORDER BY next_action_at LIMIT ?', now, batch), (d) => advanceDose(env, d, now));
 
+  // A position is forgotten as soon as the last person's time to see it is over.
+  await q(env, 'DELETE FROM positions WHERE user_id NOT IN (SELECT user_id FROM contacts WHERE linked_user_id IS NOT NULL AND live_until > ?)', now).run();
   await deliver(env, now);
   await checkPushReceipts(env, now).catch((e) => console.error('receipts', e));
 
@@ -457,6 +456,7 @@ export async function tick(env: Env, now: number) {
       q(env, 'DELETE FROM notifications WHERE created_at < ? AND next_attempt_at IS NULL', now - 90 * DAY),
       // Exact SOS positions are not kept longer than needed.
       q(env, 'UPDATE sos_events SET lat = NULL, lng = NULL, accuracy = NULL, location_at = NULL WHERE ended_at < ?', now - 30 * DAY),
+      q(env, `DELETE FROM photos WHERE kind = 'sos' AND ref_id IN (SELECT id FROM sos_events WHERE ended_at < ?)`, now - 30 * DAY),
     ]);
   }
 }

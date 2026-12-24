@@ -4,6 +4,7 @@ import { open, seal } from '../crypto';
 import { nextDoseAt, respondToDose } from '../engine';
 import { all, bit, fail, first, q, uid, type Env } from '../env';
 import * as S from '../schemas';
+import { photoId } from './photos';
 
 export interface MedicationDetails { name: string; dose: string; unit: string; instructions: string }
 
@@ -11,12 +12,12 @@ export async function medicationDto(env: Env, m: any): Promise<Medication> {
   const times = await all(env, 'SELECT time FROM medication_times WHERE medication_id = ? ORDER BY time', m.id);
   return {
     id: m.id, ...(await open<MedicationDetails>(env, m.user_id, m.details_enc)), times: times.map((t) => t.time), days: m.days,
-    timeZone: m.time_zone, startDate: m.start_date, endDate: m.end_date, allowSkip: !!m.allow_skip, active: !!m.active,
+    timeZone: m.time_zone, startDate: m.start_date, endDate: m.end_date, allowSkip: !!m.allow_skip, active: !!m.active, photoId: await photoId(env, m.user_id, 'medication', m.id),
   };
 }
 export const doseDto = async (env: Env, d: any): Promise<Dose> => ({
   id: d.id, medicationId: d.medication_id, ...(await open<MedicationDetails>(env, d.user_id, d.details_enc)),
-  scheduledFor: d.scheduled_for, status: d.status, resolvedAt: d.resolved_at, allowSkip: !!d.allow_skip,
+  scheduledFor: d.scheduled_for, status: d.status, resolvedAt: d.resolved_at, allowSkip: !!d.allow_skip, photoId: d.status === 'pending' ? await photoId(env, d.user_id, 'medication', d.medication_id) : null,
 });
 
 async function save(env: Env, userId: string, id: string, m: Awaited<ReturnType<typeof S.medication.parse>>, isNew: boolean) {
@@ -52,7 +53,10 @@ export const medications = router()
     return c.json(await save(c.env, c.get('user').id, id, m, false));
   })
   .delete('/:id', async (c) => {
-    await q(c.env, 'DELETE FROM medications WHERE id = ? AND user_id = ?', c.req.param('id'), c.get('user').id).run();
+    await c.env.DB.batch([
+      q(c.env, 'DELETE FROM medications WHERE id = ? AND user_id = ?', c.req.param('id'), c.get('user').id),
+      q(c.env, `DELETE FROM photos WHERE kind = 'medication' AND ref_id = ? AND user_id = ?`, c.req.param('id'), c.get('user').id),
+    ]);
     return c.json({ ok: true });
   })
   .get('/history', async (c) => c.json(await Promise.all(

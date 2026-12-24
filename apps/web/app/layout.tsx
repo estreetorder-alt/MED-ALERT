@@ -16,9 +16,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: '#0A93EB' };
 
 const FOOTER: [string, [string, string][]][] = [
-  ['Product', [['/download/', 'Get the app'], ['/safety/', 'Personal safety'], ['/check-ins/', 'Safety check-ins'], ['/sos/', 'Emergency SOS'], ['/medications/', 'Medication reminders'], ['/devices/', 'Connected devices'], ['/compatibility/', 'Device compatibility']]],
+  ['Product', [['/download/', 'Get the app'], ['/safety/', 'Personal safety'], ['/check-ins/', 'Safety check-ins'], ['/sos/', 'Emergency SOS'], ['/location-sharing/', 'Live location and battery'], ['/medications/', 'Medication reminders'], ['/devices/', 'Connected devices'], ['/compatibility/', 'Device compatibility']]],
   ['Company', [['/about/', 'About'], ['/how-it-works/', 'How it works'], ['/pricing/', 'Pricing']]],
-  ['Help', [['/faq/', 'Questions'], ['/support/', 'Contact and support'], ['/privacy/', 'Privacy'], ['/terms/', 'Terms']]],
+  ['Help', [['/guides/', 'Guides'], ['/faq/', 'Questions'], ['/support/', 'Contact and support'], ['/privacy/', 'Privacy'], ['/terms/', 'Terms']]],
 ];
 
 export default function Layout({ children }: { children: ReactNode }) {

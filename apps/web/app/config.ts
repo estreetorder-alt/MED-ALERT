@@ -5,5 +5,5 @@ export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:30
 export const ANDROID_URL = '/med-alert.apk';
 export const NAV = [
   { href: '/how-it-works/', label: 'How it works' }, { href: '/check-ins/', label: 'Check-ins' }, { href: '/sos/', label: 'SOS' },
-  { href: '/medications/', label: 'Medications' }, { href: '/devices/', label: 'Devices' }, { href: '/pricing/', label: 'Pricing' },
+  { href: '/medications/', label: 'Medications' }, { href: '/location-sharing/', label: 'Location' }, { href: '/guides/', label: 'Guides' },
 ];

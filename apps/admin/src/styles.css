@@ -31,3 +31,5 @@ summary { cursor: pointer; color: var(--blue); font-weight: 600; }
 .fields { display: grid; gap: 12px; } .fields p { margin: 0; } .fields label { display: grid; gap: 5px; font-weight: 600; }
 .senders { display: grid; gap: 8px; max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
 .okay { background: #e5f4ec; border: 1px solid var(--green); border-radius: 10px; padding: 12px 16px; }
+.ready { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; } .ready li { display: grid; grid-template-columns: 120px 1fr; gap: 12px; } .ready p { margin: 2px 0 0; }
+textarea { font: 13px/1.4 ui-monospace, monospace; color: inherit; width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; background: #fff; }

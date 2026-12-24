@@ -3,6 +3,8 @@ import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { api, ApiError, cache, clearPending, flushAnswers, getToken, setSignedOutHandler, setToken } from './api';
 import { dropBrowserPush, startServiceWorker } from './browser';
+import { stopLive } from './live';
+import { forgetPhotos } from './photos';
 import { clearPhoneReminders, ringNewAlerts, syncPhone } from './reminders';
 
 interface Session {
@@ -35,7 +37,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
   const leave = useCallback(async () => {
     setStatus('out');
-    await Promise.all([setToken(null), cache.clear(), clearPending(), clearPhoneReminders(), dropBrowserPush().catch(() => {})]);
+    forgetPhotos();
+    await Promise.all([setToken(null), cache.clear(), clearPending(), clearPhoneReminders(), stopLive().catch(() => {}), dropBrowserPush().catch(() => {})]);
   }, []);
 
   useEffect(() => {

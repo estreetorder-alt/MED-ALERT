@@ -1,7 +1,7 @@
 import * as Location from 'expo-location';
 
 export interface Fix { lat: number; lng: number; accuracy: number | null; at: number }
-const toFix = (l: Location.LocationObject): Fix => ({ lat: l.coords.latitude, lng: l.coords.longitude, accuracy: l.coords.accuracy, at: Math.round(l.timestamp) });
+export const toFix = (l: Location.LocationObject): Fix => ({ lat: l.coords.latitude, lng: l.coords.longitude, accuracy: l.coords.accuracy, at: Math.round(l.timestamp) });
 
 export const askForLocation = async () => (await Location.requestForegroundPermissionsAsync()).granted;
 

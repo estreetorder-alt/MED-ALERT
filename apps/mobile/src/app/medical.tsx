@@ -2,7 +2,7 @@ import type { MedicalProfile } from '@medalert/shared';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/session';
-import { Button, Card, Choice, Field, H2, Loading, P, Problem, Row, Screen, useAction, when } from '../lib/ui';
+import { Button, Card, Choice, DateField, Field, H2, isDate, Loading, P, Problem, Row, Screen, useAction, when } from '../lib/ui';
 
 const GROUPS = ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
@@ -16,11 +16,11 @@ export default function Medical() {
   if (!d) return <Screen><Loading error={loadError} /></Screen>;
   const field = (key: keyof MedicalProfile, label: string, extra = {}) => <Field label={label} value={d[key]} onChangeText={(v) => { setSaved(false); setD({ ...d, [key]: v }); }} {...extra} />;
   return (
-    <Screen footer={<><Problem text={error} /><Button label={saved ? 'Saved' : 'Save'} icon={saved ? 'checkmark' : undefined} busy={busy} onPress={() => run(async () => { await api('PUT', '/me/medical', d); setSaved(true); })} /></>}>
+    <Screen footer={<><Problem text={error} /><Button label={saved ? 'Saved' : 'Save'} icon={saved ? 'checkmark' : undefined} busy={busy} disabled={!!d.dateOfBirth && !isDate(d.dateOfBirth)} onPress={() => run(async () => { await api('PUT', '/me/medical', d); setSaved(true); })} /></>}>
       <P>This is private. Only contacts you choose can see it, and only while an SOS is open.</P>
       <Card>
         {field('fullName', 'Full name')}
-        {field('dateOfBirth', 'Date of birth', { hint: 'Year-month-day, for example 1948-05-21' })}
+        <DateField label="Date of birth" value={d.dateOfBirth} onChange={(dateOfBirth) => { setSaved(false); setD({ ...d, dateOfBirth }); }} />
         <Choice label="Blood group" value={d.bloodGroup} onChange={(bloodGroup) => { setSaved(false); setD({ ...d, bloodGroup }); }} options={GROUPS.map((g) => ({ value: g, label: g || 'Not sure' }))} />
         {field('allergies', 'Allergies', { multiline: true })}
         {field('conditions', 'Medical conditions', { multiline: true })}

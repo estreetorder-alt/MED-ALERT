@@ -63,6 +63,27 @@ function dataKey(env: Env) {
   return cached!.key;
 }
 
+/** Base64 for large values. The short version above would run out of stack. */
+export function b64Large(b: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+  return btoa(s);
+}
+/** Encrypt a file without the extra size of JSON. */
+export async function sealBytes(env: Env, userId: string, value: Uint8Array): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(userId) }, await dataKey(env), value);
+  return `b1.${b64(iv)}.${b64Large(new Uint8Array(data))}`;
+}
+export async function openBytes(env: Env, userId: string, sealed: string): Promise<Uint8Array> {
+  const [version, iv, data] = sealed.split('.');
+  if (version !== 'b1') throw new Error('Unknown ciphertext version');
+  const s = atob(data!);
+  const bytes = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv!), additionalData: enc.encode(userId) }, await dataKey(env), bytes));
+}
+
 /** Encrypt JSON. The owner id is authenticated, so ciphertext cannot be moved to another account. */
 export async function seal(env: Env, userId: string, value: unknown): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));

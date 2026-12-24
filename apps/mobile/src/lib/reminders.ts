@@ -1,5 +1,5 @@
 import { APP_NAME, colors, nextOccurrence, type Checkin, type CheckinSchedule, type Home, type Medication, type User } from '@medalert/shared';
-import * as Battery from 'expo-battery';
+import * as BackgroundTask from 'expo-background-task';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
@@ -7,10 +7,12 @@ import { router } from 'expo-router';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import { answer, api, getToken } from './api';
+import { battery, matchLive } from './live';
 import { browserPushToken, needsHomeScreen, pushSupported } from './browser';
 
 const native = Platform.OS !== 'web';
 const TASK = 'notification-answer';
+const REFRESH = 'refresh';
 const DAY = 86_400_000;
 const HORIZON = 8 * DAY;
 /** iOS keeps at most 64 waiting notifications per app. Android allows 500. */
@@ -82,6 +84,17 @@ if (native) {
     if (data && 'actionIdentifier' in data) await handle(data as Notifications.NotificationResponse);
   });
   Notifications.registerTaskAsync(TASK).catch(() => {});
+  // About every half hour while the app is closed: battery level, fresh alarms, and alerts from others.
+  TaskManager.defineTask(REFRESH, async () => {
+    try {
+      await syncPhone();
+      await ringNewAlerts();
+      return BackgroundTask.BackgroundTaskResult.Success;
+    } catch {
+      return BackgroundTask.BackgroundTaskResult.Failed;
+    }
+  });
+  BackgroundTask.registerTaskAsync(REFRESH, { minimumInterval: 30 }).catch(() => {});
 }
 
 export async function setupNotifications() {
@@ -132,8 +145,11 @@ export async function reminderState(): Promise<ReminderState> {
  * while the app is open, so it rings then.
  */
 const rung = new Set<string>();
+/** True once Google can wake this phone, so alerts from others ring while the app is closed. */
+let push = false;
+export const alertsRingWhenClosed = () => !native || push;
 export async function ringNewAlerts() {
-  if (!native || !(await getToken())) return;
+  if (!native || push || !(await getToken())) return;
   const { alertsForMe } = await api<Home>('GET', '/me/home');
   for (const a of alertsForMe.filter((x) => !rung.has(x.id) && !x.responding)) {
     rung.add(a.id);
@@ -210,11 +226,15 @@ async function syncNow() {
   if (!(await getToken())) return;
   const allowed = (await notificationsAllowed()) ?? false;
   if (!native) {
-    await api('POST', '/auth/heartbeat', { notificationsAllowed: allowed, localRemindersUntil: null, pushToken: allowed ? await browserPushToken() : null });
+    await api('POST', '/auth/heartbeat', { notificationsAllowed: allowed, localRemindersUntil: null, pushToken: allowed ? await browserPushToken() : null, ...await battery() });
+    const { sharing, activeSos } = await api<Home>('GET', '/me/home');
+    await matchLive(!!(sharing || activeSos));
     return;
   }
-  const push = allowed ? await pushToken() : null;
+  const token = allowed ? await pushToken() : null;
+  push = !!token;
   const [home, schedules, meds] = await Promise.all([api<Home>('GET', '/me/home'), api<CheckinSchedule[]>('GET', '/checkins/schedules'), api<Medication[]>('GET', '/medications')]);
+  await matchLive(!!(home.sharing || home.activeSos)).catch(() => {}); // Android refuses to start it from the background
   const user = home.user;
   await Notifications.cancelAllScheduledNotificationsAsync();
   let localRemindersUntil: number | null = null;
@@ -230,15 +250,17 @@ async function syncNow() {
     }
     localRemindersUntil = all.length > LIMIT ? set[set.length - 1]!.at + 1 : now + HORIZON;
   }
-  const battery = await Battery.getBatteryLevelAsync().catch(() => -1);
   await api('POST', '/auth/heartbeat', {
-    notificationsAllowed: allowed, localRemindersUntil, battery: battery >= 0 ? Math.round(battery * 100) : null, pushToken: push,
+    notificationsAllowed: allowed, localRemindersUntil, pushToken: token, ...await battery(),
   });
 }
 
 async function pushToken(): Promise<string | null> {
+  if (!Device.isDevice) return null;
+  // Android without the Google setup file has no push service and lands in the catch.
+  if (Platform.OS === 'android') return Notifications.getDevicePushTokenAsync().then((t) => `fcm:${t.data}`, () => null);
   const projectId = Constants.expoConfig?.extra?.eas?.projectId;
-  if (!Device.isDevice || !projectId) return null;
+  if (!projectId) return null;
   return Notifications.getExpoPushTokenAsync({ projectId }).then((t) => t.data, (e) => { console.warn('No push token', e); return null; });
 }
 export const clearPhoneReminders = async () => { if (native) await Notifications.cancelAllScheduledNotificationsAsync(); };

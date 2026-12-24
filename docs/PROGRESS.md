@@ -9,6 +9,13 @@ Last updated 2026-12-24.
 | Accounts with a password, remember me, reset codes, 5-device limit | Implemented, tested | API tests, browser |
 | App lock with face or fingerprint | Implemented, tested in a browser only | Virtual fingerprint reader. Not tried on a phone |
 | Daily plan: 1, 2, 3, every few hours, own times | Implemented, tested | API tests, browser |
+| Live location with chosen contacts | Implemented, tested | API tests, two browsers. The Android service that goes on with the screen off is not tried on a phone. iPhone and browser share only while open |
+| SOS location with the screen off (Android) | Implemented, awaiting a phone test | API tests |
+| Phone battery shown to chosen contacts, warning at 15% | Implemented, tested | API tests, two browsers. iPhone browsers do not give the battery level |
+| Photos: profile, medicine, SOS | Implemented, tested | API tests, browser with chosen files. Camera not tried on a phone |
+| Contact from the phone's address book | Implemented | Browser with a stand-in address book. Not tried on a phone |
+| Help in the app, guides on the website | Implemented, tested | Browser |
+| Google Firebase for Android alerts | Server and app ready, needs a Firebase project | API tests with a stand-in for Google |
 | Alerts to a contact's own app | Implemented, tested | API tests, two browsers. The Android app only rings for others while it is open, because Google push (Firebase) is not set up. The browser app rings when closed |
 | Reminders to the browser app (the iPhone route) | Implemented, tested except real delivery | Encryption matches the RFC 8291 example; showing it tested in Chromium. Not tried on an iPhone |
 | Provider connections: Twilio, Telnyx, Gmail, Resend | Implemented, not tested with a real account | API tests with stand-ins |
@@ -17,7 +24,7 @@ Last updated 2026-12-24.
 | Offline answers and offline SOS | Implemented, tested | Browser with the network off |
 | Medications, doses, history | Implemented, tested | API tests, browser |
 | Medical profile, access log, export, account deletion | Implemented, tested | API tests |
-| My Circle | Implemented, tested | API tests. Location sharing between connections is not built. |
+| My Circle | Implemented, tested | API tests. Live location goes to emergency contacts, not to My Circle. |
 | Readings by hand | Implemented, tested | API tests, browser |
 | Public website, staff dashboard | Implemented, tested | Browser |
 | Deploy to Cloudflare | Live test version since 2026-12-24 | Real deploy; all four addresses answered. Sign-in on the live version not yet confirmed. |

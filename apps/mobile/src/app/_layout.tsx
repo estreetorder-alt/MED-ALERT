@@ -29,6 +29,8 @@ function Navigator() {
         <Stack.Screen name="checkin" options={{ title: 'Check-in' }} />
         <Stack.Screen name="plan" options={{ title: 'How often we ask' }} />
         <Stack.Screen name="watching" options={{ title: 'People I Look After' }} />
+        <Stack.Screen name="sharing" options={{ title: 'Share My Location' }} />
+        <Stack.Screen name="help" options={{ title: 'Help' }} />
         <Stack.Screen name="medication" options={{ title: 'Medication' }} />
         <Stack.Screen name="contacts" options={{ title: 'Emergency Contacts' }} />
         <Stack.Screen name="contact" options={{ title: 'Contact' }} />

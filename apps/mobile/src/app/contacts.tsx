@@ -21,8 +21,8 @@ export default function Contacts() {
       <Problem text={failed} />
       {data.map((c, i) => (
         <Card key={c.id}>
-          <Row icon="person-circle" title={`${i + 1}. ${c.name}`} detail={`${c.relationship ? `${c.relationship}. ` : ''}Told about ${gets(c)}`} onPress={() => router.push({ pathname: '/contact', params: { id: c.id } })} />
-          {i > 0 && <Button kind="secondary" icon="arrow-up" label={`Move ${c.name} up`} disabled={busy} onPress={() => moveUp(i)} />}
+          <Row icon="person-circle" title={`${i + 1}. ${c.name}`} detail={[c.relationship, `Told about ${gets(c)}`, c.appConnected ? 'App connected' : 'App not connected'].filter(Boolean).join('. ')} onPress={() => router.push({ pathname: '/contact', params: { id: c.id } })} />
+          {i > 0 && <Button kind="secondary" icon="arrow-up" label="Move up" disabled={busy} onPress={() => moveUp(i)} />}
         </Card>
       ))}
       <Button icon="add" label="Add a contact" onPress={() => router.push('/contact')} />

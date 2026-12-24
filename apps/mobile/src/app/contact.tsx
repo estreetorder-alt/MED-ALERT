@@ -4,9 +4,10 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useLoad, useSession } from '../lib/session';
 import { shareText } from '../lib/share';
+import { canPickContact, pickContact } from '../lib/pick-contact';
 import { Button, Card, confirm, Field, H2, Loading, P, Problem, Screen, Toggle, useAction } from '../lib/ui';
 
-const EMPTY = { name: '', relationship: '', phone: '', email: '', notifySos: true, notifyCheckins: true, shareLocation: true, shareMedical: false };
+const EMPTY = { name: '', relationship: '', phone: '', email: '', notifySos: true, notifyCheckins: true, shareLocation: true, shareMedical: false, shareBattery: false };
 
 export default function EditContact() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -24,6 +25,8 @@ export default function EditContact() {
   return (
     <Screen footer={<><Problem text={error} /><Button label="Save" busy={busy} disabled={!d.name.trim() || !(d.phone.trim() || d.email.trim())} onPress={save} /></>}>
       <Stack.Screen options={{ title: id ? 'Edit contact' : 'New contact' }} />
+      {canPickContact && !id && <Button kind="secondary" icon="people" label="Choose from my phone" busy={busy}
+        onPress={() => run(async () => { const c = await pickContact(); if (c) set({ name: c.name || d.name, phone: c.phone || d.phone, email: c.email || d.email }); })} />}
       <Card>
         <Field label="Name" value={d.name} onChangeText={(name) => set({ name })} />
         <Field label="Relationship (optional)" placeholder="For example, daughter" value={d.relationship} onChangeText={(relationship) => set({ relationship })} />
@@ -36,6 +39,7 @@ export default function EditContact() {
         <Toggle label="When I miss a check-in" value={d.notifyCheckins} onChange={(notifyCheckins) => set({ notifyCheckins })} />
         <Toggle label="Share my location in an SOS" value={d.shareLocation} onChange={(shareLocation) => set({ shareLocation })} />
         <Toggle label="Share my medical profile in an SOS" hint="Only while the SOS is open. We record each time it is viewed." value={d.shareMedical} onChange={(shareMedical) => set({ shareMedical })} />
+        <Toggle label="Show my phone battery" hint="In an alert, and in their app if it is connected." value={d.shareBattery} onChange={(shareBattery) => set({ shareBattery })} />
       </Card>
       {id && <TheirApp contact={all!.find((x) => x.id === id)!} />}
       {id && <Button kind="secondary" label="Delete this contact" onPress={() => confirm('Delete this contact?', `${d.name} will no longer be told if you need help.`, 'Delete',

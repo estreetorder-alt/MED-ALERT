@@ -5,9 +5,11 @@ import { silenceCheckin } from '../../lib/reminders';
 import { useEffect, useState } from 'react';
 import { Linking } from 'react-native';
 import { answer, pendingCount } from '../../lib/api';
+import { useBattery } from '../../lib/live';
 import { useLoad, useSession } from '../../lib/session';
+import { until } from '../sharing';
 import { DoseCard, SavedCard } from '../../lib/dose-card';
-import { Button, Card, Divider, H1, H2, Icon, Loading, P, Problem, Row, Screen, timeOf, useAction, when, type IconName } from '../../lib/ui';
+import { Button, Card, Divider, H1, H2, Icon, Loading, P, Problem, Row, Screen, Tiles, timeOf, useAction, when, type IconName } from '../../lib/ui';
 
 const ACTIVITY: Record<string, [string, IconName]> = {
   CHECK_IN_CONFIRMED: ['You checked in', 'checkmark-circle'], CHECK_IN_SNOOZED: ['Check-in snoozed', 'time'], CHECK_IN_MISSED: ['Check-in missed', 'alert-circle'],
@@ -20,22 +22,26 @@ const ACTIVITY: Record<string, [string, IconName]> = {
 export default function HomeScreen() {
   const { data: h, error, offline } = useLoad<Home>('/me/home', 20_000);
   const { version, fresh } = useSession();
+  const power = useBattery();
   const [waiting, setWaiting] = useState(0);
   useEffect(() => { pendingCount().then(setWaiting); }, [version, h]);
   if (!h) return <Screen><Loading error={error} /></Screen>;
   if (!h.user.name || fresh) return <Redirect href="/welcome" />;
+  const low = power.battery !== undefined && power.battery <= 15 && !power.charging;
   const quiet = !h.openCheckins.length && !h.dueDoses.length;
   return (
     <Screen>
       <H1>Hello, {h.user.name.split(' ')[0]}</H1>
       {offline && <Card tone="amber"><P bold>You are offline</P><P>Showing what was last saved. In an emergency, call {EMERGENCY_NUMBER} directly.</P></Card>}
       {waiting > 0 && <Card tone="amber"><P bold>{waiting === 1 ? 'One answer is' : `${waiting} answers are`} waiting to send</P><P>Your contacts could still be told you missed a check-in until you are back online.</P></Card>}
+      {low && <Card tone="amber"><Row icon="battery-dead" tint={colors.amber} title={`Your battery is at ${power.battery}%`} detail="Please charge your phone, so you can answer check-ins and call for help." /></Card>}
       {h.alertsForMe.map((a) => (
         <Card key={a.id} tone="red"><H2>{a.kind === 'sos' ? `${a.name} needs help` : `${a.name} missed a check-in`}</H2>
           <P>{a.kind === 'sos' ? `They pressed SOS. ${when(a.at)}.` : `This may not be an emergency. Please try to reach them. ${when(a.at)}.`}</P>
           <Button kind="danger" label={a.responding ? 'You are responding. See details' : 'See details and reply'} onPress={() => Linking.openURL(a.url)} /></Card>
       ))}
       {h.activeSos && <Card tone="red"><H2>Your SOS is active</H2><Button kind="danger" label="See who is responding" onPress={() => router.push('/sos')} /></Card>}
+      {h.sharing && <Card tone="green"><Row icon="navigate" tint={colors.green} title={`Sharing your location with ${h.sharing.names.join(' and ')}`} detail={`On ${until(h.sharing.until)}. Tap to change or stop.`} onPress={() => router.push('/sharing')} /></Card>}
       {h.openCheckins.map((c) => <CheckinCard key={c.id} checkin={c} />)}
       {h.dueDoses.map((d) => <DoseCard key={d.id} dose={d} />)}
       {quiet && (
@@ -45,6 +51,13 @@ export default function HomeScreen() {
             detail={h.lastConfirmedAt ? `Last check-in: ${when(h.lastConfirmedAt)}` : 'Your check-ins will appear here.'} />
         </Card>
       )}
+      <Button big kind="danger" icon="warning" label="SOS: Get help now" onPress={() => router.push('/sos')} />
+      <Tiles items={[
+        { icon: 'navigate', label: 'Share location', onPress: () => router.push('/sharing') },
+        { icon: 'people', label: 'My contacts', onPress: () => router.push('/contacts') },
+        { icon: 'shield-checkmark', label: 'I look after', onPress: () => router.push('/watching') },
+        { icon: 'help-circle', label: 'Help', onPress: () => router.push('/help') },
+      ]} />
       <ReminderCard />
       {h.notices.filter((n) => !n.startsWith('Notifications')).map((n) => (
         <Card key={n} tone="amber"><P>{n}</P>
@@ -52,7 +65,6 @@ export default function HomeScreen() {
           {n.startsWith('We cannot') && <Button kind="secondary" label="Open my contacts" onPress={() => router.push('/contacts')} />}
         </Card>
       ))}
-      <Button big kind="danger" icon="warning" label="SOS: Get help now" onPress={() => router.push('/sos')} />
       <Card>
         <H2>Coming up</H2>
         <Row icon="checkmark-circle-outline" title={h.nextCheckin ? `${h.nextCheckin.label} check-in` : 'No check-in planned'} detail={h.nextCheckin ? when(h.nextCheckin.at) : 'Tap to add one'} onPress={() => router.push('/checkins')} />

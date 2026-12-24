@@ -1,5 +1,6 @@
 import { all, bit, first, isDev, MIN, q, uid, type Env } from './env';
 import { sendGmail, SmtpError } from './smtp';
+import { parseAccount, sendFcm } from './fcm';
 import { parseSubscription, sendWebPush } from './webpush';
 
 export interface Message {
@@ -41,6 +42,12 @@ export async function pushToUser(
     // The phone rings the first reminder itself, even offline; a push would ring it twice.
     .filter((d) => !(opts.skipIfLocal && d.local_reminders_until > opts.now))
     .map((d) => ({ ...m, userId, channel: 'push', target: d.push_token, dedupeKey: `${m.dedupeKey}:${d.id}` }));
+}
+
+/** Messages to the app of a contact who connected it. Their own reminder setting does not apply: this is about someone else. */
+export async function linkedPush(env: Env, linkedUserId: string, m: Omit<Message, 'channel' | 'target'>): Promise<Message[]> {
+  return (await all(env, 'SELECT id, push_token FROM login_devices WHERE user_id = ? AND push_token IS NOT NULL', linkedUserId))
+    .map((d) => ({ ...m, channel: 'push', target: d.push_token, dedupeKey: `${m.dedupeKey}:app:${d.id}` }));
 }
 
 type Result =
@@ -109,6 +116,15 @@ async function send(env: Env, n: any): Promise<Result> {
       if (r.ok) return { status: 'sent' };
       // The person removed the app or turned notifications off.
       if (r.status === 404 || r.status === 410) await q(env, 'UPDATE login_devices SET push_token = NULL WHERE push_token = ?', n.target).run();
+      return httpFailure(r);
+    }
+    if (n.target.startsWith('fcm:')) {
+      const account = env.FIREBASE_ACCOUNT ? parseAccount(env.FIREBASE_ACCOUNT) : null;
+      if (!account) return { status: 'not_configured' };
+      const r = await sendFcm(account, n.target.slice(4), { title: n.title, body: n.body, category: data.category, channel: n.critical ? 'urgent' : 'reminders', data }, signal);
+      if (r.ok) return { status: 'sent' };
+      // The app was removed from the phone.
+      if (r.status === 404) await q(env, 'UPDATE login_devices SET push_token = NULL WHERE push_token = ?', n.target).run();
       return httpFailure(r);
     }
     const r = await fetch('https://exp.host/--/api/v2/push/send', {
@@ -196,4 +212,5 @@ export async function recordProviderStatus(env: Env, providerId: string, outcome
 export const channelsAvailable = (env: Env) => ({
   email: isDev(env) || resend(env) || !!gmail(env),
   sms: isDev(env) || twilio(env) || telnyx(env),
+  android: isDev(env) || !!env.FIREBASE_ACCOUNT,
 });

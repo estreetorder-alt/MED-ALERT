@@ -34,6 +34,13 @@ Once email is connected, new accounts must confirm their address with a code.
 
 Keys are encrypted in the database with `DATA_KEY`. Only administrators can change them, and the password is asked again each time.
 
+## Android alerts when the app is closed
+
+Free, through Google Firebase:
+
+1. In the [Firebase console](https://console.firebase.google.com/) create a project, then add an Android app with the package name `com.medalert.app`. Download `google-services.json` and put it in `apps/mobile/`, with `"googleServicesFile": "./google-services.json"` under `android` in `apps/mobile/app.json`. Build a new Android file. This file is not secret.
+2. In Project settings, Service accounts, choose **Generate new private key**. Add that file in the staff dashboard under **Providers**, Google Firebase. This one is secret and never belongs in the repository.
+
 ## Android file
 
 The website serves `med-alert.apk` itself. The deploy takes it from the [android-file](https://github.com/estreetorder-alt/MED-ALERT/tree/android-file) branch, which holds only that file. To publish a new one, replace the file there and run the deploy. Every new file must have a higher `versionCode` in `apps/mobile/app.json` and be signed with the same key, or phones refuse to update. The key is not in this repository.

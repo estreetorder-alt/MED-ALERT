@@ -24,7 +24,8 @@ export const requireUser: MiddlewareHandler<App> = async (c, next) => {
   const now = Date.now();
   const hash = await sha256(token);
   const row = await first(c.env,
-    `SELECT u.*, s.login_device_id, s.expires_at, s.remember, s.by_code, s.created_at AS session_created_at, d.last_seen_at FROM sessions s
+    `SELECT u.*, s.login_device_id, s.expires_at, s.remember, s.by_code, s.created_at AS session_created_at, d.last_seen_at,
+            (SELECT id FROM photos WHERE user_id = u.id AND kind = 'profile') AS photo_id FROM sessions s
        JOIN users u ON u.id = s.user_id JOIN login_devices d ON d.id = s.login_device_id
       WHERE s.token_hash = ? AND s.expires_at > ?`, hash, now);
   if (!row) fail(401, 'signed_out', 'Your session has ended. Please sign in again.');

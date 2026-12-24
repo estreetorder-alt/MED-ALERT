@@ -4,6 +4,7 @@ import { checkPassword, hashPassword, hmac, randomCode, randomToken, safeEqual, 
 import { all, bit, DAY, fail, first, isAdminEmail, isDev, MIN, q, setClause, uid, usesAdminCode } from '../env';
 import { channelsAvailable, deliver, queue, sendEmail, sendSms, usesGmail } from '../notify';
 import * as S from '../schemas';
+import { recordBattery } from './sharing';
 
 export const MAX_DEVICES = 5;
 const ip = (c: Ctx) => c.req.header('cf-connecting-ip') ?? 'local';
@@ -168,7 +169,7 @@ export const auth = router()
     const h = await body(c, S.heartbeat);
     const now = Date.now();
     const set = setClause({
-      push_token: h.pushToken, notifications_allowed: h.notificationsAllowed, battery: h.battery,
+      push_token: h.pushToken, notifications_allowed: h.notificationsAllowed,
       local_reminders_until: h.localRemindersUntil, last_seen_at: now,
     });
     await c.env.DB.batch([
@@ -176,6 +177,7 @@ export const auth = router()
       ...(h.pushToken ? [q(c.env, 'UPDATE login_devices SET push_token = NULL WHERE push_token = ? AND id <> ?', h.pushToken, c.get('deviceId'))] : []),
       q(c.env, `UPDATE login_devices SET ${set.sql} WHERE id = ?`, ...set.params, c.get('deviceId')),
     ]);
+    if (typeof h.battery === 'number') await recordBattery(c.env, c.get('user'), c.get('deviceId'), { battery: h.battery, charging: !!h.charging }, now);
     return c.json({ ok: true });
   });
 

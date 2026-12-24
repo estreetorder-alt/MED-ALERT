@@ -16,7 +16,11 @@
 
 **Providers.** Keys for Twilio, Telnyx, Gmail and Resend are entered in the staff dashboard, encrypted in the `providers` table, and never sent back to a browser.
 
-**Alerts between apps.** A contact connects their own app with a one-time code. Their browser app is reached by web push even when closed. The Android file has no push service until a Google Firebase project is added.
+**Live location.** The phone posts to `/v1/sharing/position` about once a minute while someone may see it or an SOS is open, and stops when the answer says `wanted: false`. Only the newest position is kept, encrypted, and it is deleted when sharing ends.
+
+**Photos.** The app shrinks them to at most 300 KB, which also removes the place they were taken. They are encrypted in D1, so no storage service with a card on file is needed. SOS photos are deleted after 30 days.
+
+**Alerts between apps.** A contact connects their own app with a one-time code. Their browser app is reached by web push even when closed. The Android app is reached through Google Firebase once a project is connected (`apps/api/src/fcm.ts`); until then it looks for alerts about every half hour while closed.
 
 **Staff cannot read medical data.** There is no staff route that returns it, for any role.
 

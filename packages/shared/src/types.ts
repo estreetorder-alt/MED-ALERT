@@ -5,7 +5,7 @@ import type { MeasurementType } from './measurements';
 export interface User {
   id: string; email: string | null; phone: string | null; username: string | null; name: string;
   timeZone: string; role: 'user' | 'support' | 'admin'; pushEnabled: boolean; emailEnabled: boolean;
-  shareLocationInSos: boolean; showMedicationNames: boolean; hasPassword: boolean;
+  shareLocationInSos: boolean; showMedicationNames: boolean; hasPassword: boolean; photoId: string | null;
 }
 export interface LoginDevice {
   id: string; name: string; platform: string; lastSeenAt: number; createdAt: number; current: boolean;
@@ -16,6 +16,16 @@ export interface Contact {
   priority: number; notifySos: boolean; notifyCheckins: boolean; shareLocation: boolean; shareMedical: boolean;
   /** They connected their own app, so alerts also ring there. */
   appConnected: boolean;
+  shareBattery: boolean;
+  /** They can see my live location until then. LIVE_ALWAYS means until I turn it off. */
+  liveUntil: number | null;
+}
+export const LIVE_ALWAYS = 4_102_444_800_000;
+/** Someone who chose me as their contact, with only what they decided to share. */
+export interface WatchedPerson {
+  id: string; name: string; phone: string | null; photoId: string | null; sos: boolean; checkins: boolean; liveUntil: number | null;
+  location: { lat: number; lng: number; accuracy: number | null; at: number } | null;
+  battery: { level: number; charging: boolean; at: number } | null;
 }
 export interface CheckinSchedule {
   id: string; label: string; time: string; days: number; timeZone: string; active: boolean;
@@ -40,14 +50,18 @@ export interface SosEvent {
   activatedAt: number; endedAt: number | null; endedBy: string | null;
   location: { lat: number; lng: number; accuracy: number | null; at: number; current: boolean } | null;
   recipients: AlertRecipient[];
+  /** Photos the person added while the SOS was open. */
+  photos: string[];
 }
 export interface Medication {
   id: string; name: string; dose: string; unit: string; instructions: string; times: string[]; days: number;
   timeZone: string; startDate: string; endDate: string | null; allowSkip: boolean; active: boolean;
+  photoId: string | null;
 }
 export interface Dose {
   id: string; medicationId: string; name: string; dose: string; unit: string; instructions: string;
   scheduledFor: number; status: 'pending' | 'taken' | 'skipped' | 'missed'; resolvedAt: number | null; allowSkip: boolean;
+  photoId: string | null;
 }
 export interface Measurement {
   id: string; type: MeasurementType; values: Record<string, number>; unit: string;
@@ -73,5 +87,7 @@ export interface Home {
   activity: ActivityItem[]; notices: string[];
   /** Open alerts from people who chose me as their contact. */
   alertsForMe: { id: string; name: string; kind: 'sos' | 'missed_checkin'; at: number; responding: boolean; url: string }[];
+  /** Who can see my live location right now. */
+  sharing: { names: string[]; until: number } | null;
 }
 export interface CirclePerson { id: string; username: string; name: string; distance?: string; state: 'none' | 'incoming' | 'outgoing' | 'connected' }

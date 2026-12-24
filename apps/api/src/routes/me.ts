@@ -1,6 +1,6 @@
-import type { Contact, Home, MedicalProfile, User } from '@medalert/shared';
+import type { Contact, Home, MedicalProfile, User, WatchedPerson } from '@medalert/shared';
 import { body, requireUser, router } from '../app';
-import { open, seal, sha256 } from '../crypto';
+import { b64Large, open, seal, sha256 } from '../crypto';
 import { all, bit, DAY, fail, first, MIN, q, setClause, uid, type Env } from '../env';
 import { CHECKIN_SELECT, checkinDto, contactMessages, nextDoseAt, sosDto } from '../engine';
 import { nextOccurrence } from '@medalert/shared';
@@ -9,16 +9,19 @@ import * as S from '../schemas';
 import { doseDto, medicationDto, type MedicationDetails } from './medications';
 import { measurementDto } from './devices';
 import { limitAttempts } from './auth';
+import { readPhoto } from './photos';
+import { latestBattery, livePosition } from './sharing';
 
 export const userDto = (u: any): User => ({
   id: u.id, email: u.email, phone: u.phone, username: u.username, name: u.name, timeZone: u.time_zone, role: u.role,
   pushEnabled: !!u.push_enabled, emailEnabled: !!u.email_enabled, shareLocationInSos: !!u.share_location_in_sos, showMedicationNames: !!u.show_medication_names,
-  hasPassword: !!u.password_hash,
+  hasPassword: !!u.password_hash, photoId: u.photo_id ?? null,
 });
+const WITH_PHOTO = `SELECT u.*, (SELECT id FROM photos WHERE user_id = u.id AND kind = 'profile') AS photo_id FROM users u WHERE u.id = ?`;
 const contactDto = (c: any): Contact => ({
   id: c.id, name: c.name, relationship: c.relationship, phone: c.phone, email: c.email, priority: c.priority,
   notifySos: !!c.notify_sos, notifyCheckins: !!c.notify_checkins, shareLocation: !!c.share_location, shareMedical: !!c.share_medical,
-  appConnected: !!c.linked_user_id,
+  appConnected: !!c.linked_user_id, shareBattery: !!c.share_battery, liveUntil: c.linked_user_id && c.live_until > Date.now() ? c.live_until : null,
 });
 const EMPTY_PROFILE: MedicalProfile = { fullName: '', dateOfBirth: '', bloodGroup: '', allergies: '', conditions: '', doctorName: '', doctorPhone: '', emergencyInstructions: '' };
 export async function loadProfile(env: Env, userId: string): Promise<MedicalProfile> {
@@ -50,7 +53,7 @@ export const me = router()
       work.push(q(c.env, 'UPDATE medications SET time_zone = ? WHERE user_id = ?', tz, user.id));
     }
     await c.env.DB.batch(work);
-    return c.json(userDto(await first(c.env, 'SELECT * FROM users WHERE id = ?', user.id)));
+    return c.json(userDto(await first(c.env, WITH_PHOTO, user.id)));
   })
   .delete('/', async (c) => {
     if (c.req.query('confirm') !== 'DELETE') fail(400, 'confirm', 'Type DELETE to confirm.');
@@ -63,7 +66,7 @@ export const me = router()
     const user = c.get('user');
     const now = Date.now();
     const id = user.id;
-    const [next, open_, last, doses, nextDose, sos, contacts, devices, activity, alerts, phones] = (await c.env.DB.batch([
+    const [next, open_, last, doses, nextDose, sos, contacts, devices, activity, alerts, phones, live] = (await c.env.DB.batch([
       q(c.env, 'SELECT id, label, next_run_at FROM checkin_schedules WHERE user_id = ? AND next_run_at IS NOT NULL ORDER BY next_run_at LIMIT 1', id),
       q(c.env, `${CHECKIN_SELECT} WHERE c.user_id = ? AND c.status IN ('pending','missed') AND c.scheduled_for > ? ORDER BY c.scheduled_for`, id, now - DAY),
       q(c.env, `SELECT MAX(resolved_at) AS at FROM checkins WHERE user_id = ? AND status IN ('confirmed','confirmed_late')`, id),
@@ -77,7 +80,8 @@ export const me = router()
                  LEFT JOIN sos_events s ON s.id = a.ref_id LEFT JOIN checkins ch ON ch.id = a.ref_id
                 WHERE k.linked_user_id = ? AND a.created_at > ? AND ((a.kind = 'sos' AND s.ended_at IS NULL) OR (a.kind <> 'sos' AND ch.status = 'missed')) ORDER BY a.created_at DESC`, id, now - DAY),
       q(c.env, `SELECT notifications_allowed FROM login_devices WHERE id = ? AND platform <> 'web'`, c.get('deviceId')),
-    ])).map((r) => r.results as any[]) as [any[], any[], any[], any[], any[], any[], any[], any[], any[], any[], any[]];
+      q(c.env, 'SELECT name, live_until FROM contacts WHERE user_id = ? AND linked_user_id IS NOT NULL AND live_until > ? ORDER BY priority', id, now),
+    ])).map((r) => r.results as any[]) as [any[], any[], any[], any[], any[], any[], any[], any[], any[], any[], any[], any[]];
     const can = channelsAvailable(c.env);
     const reachable = contacts.filter((x) => x.app || (x.phone && can.sms) || (x.email && can.email)).length;
     const notices: string[] = [];
@@ -94,6 +98,7 @@ export const me = router()
       sosContacts: contacts.length, reachableSosContacts: reachable,
       devices: { total: devices[0].total, connected: devices[0].connected ?? 0 }, activity, notices,
       alertsForMe: alerts.map((a) => ({ id: a.id, name: a.name, kind: a.kind === 'sos' ? 'sos' : 'missed_checkin', at: a.created_at, responding: !!a.responding_at, url: `${c.env.PUBLIC_API_URL}/r/${a.token}` })),
+      sharing: live.length ? { names: live.map((l) => l.name), until: Math.max(...live.map((l) => l.live_until)) } : null,
     });
   })
 
@@ -104,15 +109,15 @@ export const me = router()
     const count = (await first(c.env, 'SELECT COUNT(*) AS n, MAX(priority) AS p FROM contacts WHERE user_id = ?', uidv))!;
     if (count.n >= 10) fail(400, 'too_many', 'You can have up to 10 emergency contacts.');
     const id = uid();
-    await q(c.env, `INSERT INTO contacts (id, user_id, name, relationship, phone, email, priority, notify_sos, notify_checkins, share_location, share_medical, created_at)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-      id, uidv, k.name, k.relationship, k.phone, k.email, (count.p ?? 0) + 1, bit(k.notifySos), bit(k.notifyCheckins), bit(k.shareLocation), bit(k.shareMedical), Date.now()).run();
+    await q(c.env, `INSERT INTO contacts (id, user_id, name, relationship, phone, email, priority, notify_sos, notify_checkins, share_location, share_medical, share_battery, created_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      id, uidv, k.name, k.relationship, k.phone, k.email, (count.p ?? 0) + 1, bit(k.notifySos), bit(k.notifyCheckins), bit(k.shareLocation), bit(k.shareMedical), bit(k.shareBattery), Date.now()).run();
     return c.json(contactDto(await first(c.env, 'SELECT * FROM contacts WHERE id = ?', id)), 201);
   })
   .put('/contacts/:id', async (c) => {
     const k = await body(c, S.contact);
-    const r = await first(c.env, `UPDATE contacts SET name=?, relationship=?, phone=?, email=?, notify_sos=?, notify_checkins=?, share_location=?, share_medical=? WHERE id=? AND user_id=? RETURNING *`,
-      k.name, k.relationship, k.phone, k.email, bit(k.notifySos), bit(k.notifyCheckins), bit(k.shareLocation), bit(k.shareMedical), c.req.param('id'), c.get('user').id);
+    const r = await first(c.env, `UPDATE contacts SET name=?, relationship=?, phone=?, email=?, notify_sos=?, notify_checkins=?, share_location=?, share_medical=?, share_battery=? WHERE id=? AND user_id=? RETURNING *`,
+      k.name, k.relationship, k.phone, k.email, bit(k.notifySos), bit(k.notifyCheckins), bit(k.shareLocation), bit(k.shareMedical), bit(k.shareBattery), c.req.param('id'), c.get('user').id);
     if (!r) fail(404, 'not_found', 'That contact was not found.');
     return c.json(contactDto(r));
   })
@@ -133,7 +138,7 @@ export const me = router()
     return c.json({ code: `${code.slice(0, 4)}-${code.slice(4)}`, expiresAt });
   })
   .delete('/contacts/:id/link', async (c) => {
-    await q(c.env, 'UPDATE contacts SET linked_user_id = NULL WHERE id = ? AND user_id = ?', c.req.param('id'), c.get('user').id).run();
+    await q(c.env, 'UPDATE contacts SET linked_user_id = NULL, live_until = NULL WHERE id = ? AND user_id = ?', c.req.param('id'), c.get('user').id).run();
     return c.json({ ok: true });
   })
   /** So people can find out that alerts arrive before they need them. */
@@ -154,7 +159,18 @@ export const me = router()
   })
 
   /** People who chose me as their emergency contact. */
-  .get('/watching', async (c) => c.json(await all(c.env, `SELECT k.id, u.name, k.notify_sos = 1 AS sos, k.notify_checkins = 1 AS checkins FROM contacts k JOIN users u ON u.id = k.user_id WHERE k.linked_user_id = ? ORDER BY u.name`, c.get('user').id)))
+  .get('/watching', async (c) => {
+    const now = Date.now();
+    const rows = await all(c.env, `SELECT k.id, k.user_id, u.name, u.phone, k.notify_sos, k.notify_checkins, k.share_battery, k.live_until,
+        (SELECT id FROM photos WHERE user_id = u.id AND kind = 'profile') AS photo_id
+        FROM contacts k JOIN users u ON u.id = k.user_id WHERE k.linked_user_id = ? ORDER BY u.name`, c.get('user').id);
+    return c.json<WatchedPerson[]>(await Promise.all(rows.map(async (k) => ({
+      id: k.id, name: k.name, phone: k.phone, photoId: k.photo_id, sos: !!k.notify_sos, checkins: !!k.notify_checkins,
+      liveUntil: k.live_until > now ? k.live_until : null,
+      location: k.live_until > now ? await livePosition(c.env, k.user_id) : null,
+      battery: k.share_battery ? await latestBattery(c.env, k.user_id) : null,
+    }))));
+  })
   .post('/watching', async (c) => {
     const { code } = await body(c, S.join);
     const now = Date.now();
@@ -166,11 +182,11 @@ export const me = router()
     if (invite.user_id === me) fail(400, 'yourself', 'This is your own code. Give it to your contact to enter in their app.');
     const used = await q(c.env, 'DELETE FROM contact_invites WHERE code_hash = ?', hash).run();
     if (!used.meta.changes) fail(404, 'not_found', 'That code was already used.');
-    await q(c.env, 'UPDATE contacts SET linked_user_id = ? WHERE id = ?', me, invite.contact_id).run();
+    await q(c.env, 'UPDATE contacts SET linked_user_id = ?, live_until = NULL WHERE id = ?', me, invite.contact_id).run();
     return c.json({ name: invite.name });
   })
   .delete('/watching/:id', async (c) => {
-    await q(c.env, 'UPDATE contacts SET linked_user_id = NULL WHERE id = ? AND linked_user_id = ?', c.req.param('id'), c.get('user').id).run();
+    await q(c.env, 'UPDATE contacts SET linked_user_id = NULL, live_until = NULL WHERE id = ? AND linked_user_id = ?', c.req.param('id'), c.get('user').id).run();
     return c.json({ ok: true });
   })
   .delete('/contacts/:id', async (c) => {
@@ -202,6 +218,8 @@ export const me = router()
       doses: await Promise.all((await rows('doses')).map((d) => doseDto(c.env, d))),
       measurements: await Promise.all((await rows('measurements')).map((m) => measurementDto(c.env, m))),
       healthDevices: await rows('health_devices'), events: await rows('events'), medicalAccess: await rows('medical_access_log'),
-      signedInDevices: await rows('login_devices', 'name, platform, created_at, last_seen_at'),
+      signedInDevices: await rows('login_devices', 'name, platform, battery, battery_at, created_at, last_seen_at'),
+      livePosition: await livePosition(c.env, id),
+      photos: await Promise.all((await rows('photos', 'id, kind, ref_id, created_at')).map(async (p) => ({ ...p, jpeg: b64Large((await readPhoto(c.env, p.id, 'user_id = ?', id))!) }))),
     }, 200, { 'content-disposition': 'attachment; filename="medalert-export.json"' });
   });

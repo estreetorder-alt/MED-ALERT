@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { APP_NAME, EMERGENCY_NUMBER } from '@medalert/shared';
+import { APP_NAME, EMERGENCY_NUMBER, GUIDES, HELP_NUMBERS } from '@medalert/shared';
 import { Body, Phone, Start, Timeline } from '../components/ui';
 import { Compatibility } from '../components/compatibility';
 import { Download } from '../components/download';
@@ -36,9 +36,24 @@ export const PAGES: Record<string, PageDef> = {
       <h2 style={{ marginTop: 0 }}>Emergency contacts</h2><p>For each person you choose whether they hear about an SOS, a missed check-in, or both.</p>
       <h2>Alerts in their app</h2><p>If your contact also has the app, give them a one-time code. After they enter it, your alerts ring on their phone too.</p>
       <h2>App lock</h2><p>You can ask for your face, fingerprint or phone PIN before the app opens. SOS stays reachable without it.</p>
-      <h2>Location</h2><p>Your location is shared only while an SOS is open, only with contacts you allow, and always with the time it was recorded.</p>
+      <h2>Location</h2><p>It is shared during an SOS, with contacts you allow, or while you turn on <Link href="/location-sharing/">live sharing</Link>. It always shows the time it was recorded.</p>
       <h2>Medical profile</h2><p>It is encrypted. A contact sees it only if you allow it, and only during an SOS. Every view is listed in your app.</p>
       <h2>My Circle</h2><p>A separate place to stay in touch with people you know. People there are never told about your check-ins or SOS, and being found by people nearby is off unless you turn it on.</p></Split><Start /></>,
+  },
+  'location-sharing': {
+    title: 'Live location and battery', lead: 'Let someone see you home. You choose who, and for how long.', description: 'Share your live location and phone battery with the people you choose.',
+    body: <><Split shot="sharing" alt="Share My Location with a person turned on, a choice of time and a Start sharing button">
+      <h2 style={{ marginTop: 0 }}>For an hour, a day, or always</h2><p>Pick the people and the time. Your Home screen shows who can see you for as long as it is on, and you can stop at any time.</p>
+      <h2>Your battery too</h2><p>A dead phone cannot answer a check-in. If you allow it, your people see how full your phone is and hear from us when it reaches 15%.</p>
+      <h2>What we keep</h2><p>Only your newest position, encrypted, and only while you are sharing. There is no history of where you have been.</p>
+      <div className="note">The Android app keeps sharing with the screen off. On an iPhone, or in a browser, it shares only while {APP_NAME} is open. iPhones do not let a browser read the battery.</div></Split><Start /></>,
+  },
+  guides: {
+    title: 'Guides', lead: 'Step by step, one thing at a time.', description: `How to use each part of ${APP_NAME}.`,
+    body: <><section><div className="wrap">{GUIDES.map((g) => <details key={g.id} id={g.id}><summary>{g.title}</summary><div className="prose guide"><p>{g.intro}</p><ol>{g.steps.map((s) => <li key={s}>{s}</li>)}</ol>{g.note && <p>{g.note}</p>}</div></details>)}</div></section>
+      <section className="tint"><div className="wrap"><div className="prose"><h2 style={{ marginTop: 0 }}>Numbers that can help</h2><p>In the United States.</p>
+        <ul>{HELP_NUMBERS.map((h) => <li key={h.number}><strong>{h.name}:</strong> <a href={`tel:${h.number.replaceAll('-', '')}`}>{h.number}</a>. {h.about}</li>)}</ul>
+        <p>Still stuck? <Link href="/support/">Write to us</Link>.</p></div></div></section></>,
   },
   'check-ins': {
     title: 'Safety check-ins', lead: 'A short question at the time you choose.', description: 'Daily safety check-ins with reminders, snooze and contact alerts you control.',
@@ -52,6 +67,7 @@ export const PAGES: Record<string, PageDef> = {
     title: 'Medication reminders', lead: 'Know what to take, and whether you already took it.', description: 'Medication reminders with a clear dose history.',
     body: <><Split shot="meds" alt="A medication due now with buttons Taken, Remind me later and Skip this dose">
       <h2 style={{ marginTop: 0 }}>Clear choices</h2><p>Taken, Remind me later, or Skip. You can turn Skip off for a medication that should never be skipped.</p>
+      <h2>A photo of each medicine</h2><p>Take a picture of the box or the pill, and see it when the dose is due.</p>
       <h2>An honest record</h2><p>Swiping a reminder away does not count as taken. If you do not answer, the dose is listed as not confirmed.</p>
       <h2>Private on your lock screen</h2><p>Reminders do not name the medicine unless you ask them to.</p>
       <div className="note">{APP_NAME} reminds and records. It does not give medical advice or change your prescription. Ask your doctor or pharmacist.</div></Split><Start /></>,
@@ -60,6 +76,7 @@ export const PAGES: Record<string, PageDef> = {
     title: 'Emergency SOS', lead: 'One button, on every main screen.', description: 'Send an SOS to all your emergency contacts at once and see who is responding.',
     body: <><Split shot="sos" alt="A screen counting down before contacts are alerted, with Send now, Cancel and Call 911 buttons">
       <h2 style={{ marginTop: 0 }}>What happens</h2><ol><li>You press SOS. You have three seconds to cancel, or you can send it right away.</li><li>All your SOS contacts are messaged at the same time.</li><li>They open a private link, see your location if you allow it, and can say they are responding.</li><li>You see each answer on your screen. If nobody is responding we message them again.</li></ol>
+      <h2>Show what is happening</h2><p>Add photos while the SOS is open. Your contacts see them next to your location until you close the SOS.</p>
       <h2>No internet?</h2><p>The app tells you straight away that the SOS was not sent, and gives you buttons to call or text using your phone&apos;s own signal.</p>
       <div className="note warn"><strong>{APP_NAME} does not call {EMERGENCY_NUMBER} for you.</strong> A Call {EMERGENCY_NUMBER} button is always on the SOS screen. If you are in danger, use it first.</div></Split><Start /></>,
   },
@@ -84,8 +101,8 @@ export const PAGES: Record<string, PageDef> = {
       [`Does ${APP_NAME} call ${EMERGENCY_NUMBER}?`, `No. It messages the people you chose. The SOS screen has a button that lets you call ${EMERGENCY_NUMBER} yourself.`],
       ['Do my contacts need the app?', 'We recommend it, because then your alerts can ring on their phone. We also send a text or an email with a link that opens in any browser, when those services are connected. Use Send a test alert on a contact to see what reaches them.'],
       ['What if my phone has no internet?', 'In the Android app reminders still ring, and your answer is saved and sent later. We cannot receive it until you are back online, so your contacts may be told you missed a check-in. Your SOS screen will offer to call or text using your phone signal.'],
-      ['What if my phone battery runs out?', 'You will not be able to answer, so after the last reminder time your contacts are told. If your phone reported a nearly empty battery, we mention it.'],
-      ['Can my family track where I am?', 'No. Location is shared only while an SOS is open, and you can turn that off.'],
+      ['What if my phone battery runs out?', 'You will not be able to answer, so after the last reminder time your contacts are told. If your phone reported a nearly empty battery, we mention it. You can also let people see your battery, and we tell them when it reaches 15%.'],
+      ['Can my family track where I am?', 'Only if you turn it on. You can share your live location with people you choose, for an hour, 8 hours or until you stop. Home shows it the whole time. Otherwise location is shared only while an SOS is open, and you can turn that off too.'],
       ['Who can see my medical profile?', 'You, and any contact you allow during an SOS. Our staff tools have no way to open it.'],
       ['Is this a medical device?', 'No. It does not diagnose, treat or interpret readings.'],
       ['How do I sign in?', 'With your email and a password. You can stay signed in, and unlock the app with your face or fingerprint. If you forget your password, choose Forgot password on the sign-in screen.'],
@@ -99,9 +116,9 @@ export const PAGES: Record<string, PageDef> = {
   privacy: {
     title: 'Privacy', lead: 'What we keep, why, and how to remove it.', description: 'Privacy policy.',
     body: <Body><Draft />
-      <h2>What we keep</h2><ul><li>Your email or phone number, name and time zone. We store your password only in a scrambled form that cannot be read back.</li><li>Your check-in times and answers, SOS events, and which contacts answered.</li><li>Your emergency contacts&apos; names, phone numbers and email addresses.</li><li>Medications, health readings and medical profile, if you enter them. We encrypt your medical profile, medication details and readings before storing them.</li><li>Your location during an SOS, if you allow it. We erase exact SOS locations 30 days after the SOS ends.</li><li>If you turn on nearby discovery, a rough area about 11 km (7 miles) wide. We do not store the exact point, and we erase the area when you turn it off.</li></ul>
+      <h2>What we keep</h2><ul><li>Your email or phone number, name and time zone. We store your password only in a scrambled form that cannot be read back.</li><li>Your check-in times and answers, SOS events, and which contacts answered.</li><li>Your emergency contacts&apos; names, phone numbers and email addresses.</li><li>Medications, health readings and medical profile, if you enter them. We encrypt your medical profile, medication details and readings before storing them.</li><li>Your location during an SOS, if you allow it. We erase exact SOS locations 30 days after the SOS ends.</li><li>Your live location, only while you share it. We keep the newest position, encrypted, and erase it when sharing ends.</li><li>Your phone&apos;s battery level, so we can explain a missed check-in. Other people see it only if you allow it.</li><li>Photos you add: of yourself, a medicine, or during an SOS. We encrypt them, and erase SOS photos 30 days after the SOS ends.</li><li>If you choose a contact from your phone, only that person&apos;s name, number and email. We never read the rest of your address book.</li><li>If you turn on nearby discovery, a rough area about 11 km (7 miles) wide. We do not store the exact point, and we erase the area when you turn it off.</li></ul>
       <h2>Who we share it with</h2><p>Your emergency contacts, as you set in the app. The companies that run our servers and deliver our messages, only to do that work. We do not sell your information or use it for advertising.</p>
-      <h2>Our staff</h2><p>Staff can see account and message status to help you. Staff tools do not show medical information, readings or SOS locations, and staff activity is recorded.</p>
+      <h2>Our staff</h2><p>Staff can see account and message status to help you. Staff tools do not show medical information, readings, photos or locations, and staff activity is recorded.</p>
       <h2>Your choices</h2><p>In Settings you can download everything we hold, change what is shared, and delete your account.</p>
       <h2>If you are someone&apos;s emergency contact</h2><p>Someone gave us your details so we can reach you if they need help. We use them only for that. Ask that person to remove you, or <Link href="/support/">contact us</Link>.</p></Body>,
   },

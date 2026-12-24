@@ -28,6 +28,8 @@ export interface Env {
   /** Private key (JWK) that signs reminders to the browser app. */
   VAPID_KEY?: string;
   EXPO_ACCESS_TOKEN?: string;
+  /** Google service account (JSON) for messages to the Android app. */
+  FIREBASE_ACCOUNT?: string;
 }
 
 export const MIN = 60_000;

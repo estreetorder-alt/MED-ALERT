@@ -54,6 +54,31 @@ export function Field({ label, hint, ...input }: { label: string; hint?: string 
   );
 }
 
+/** Month, day and year in three boxes. Gives YYYY-MM-DD, or empty when nothing is filled in. */
+export function DateField({ label, value, onChange, hint }: { label: string; value: string; onChange: (v: string) => void; hint?: string }) {
+  const [y = '', m = '', d = ''] = value.split('-');
+  const [part, setPart] = useState({ m: m.replace(/^0/, ''), d: d.replace(/^0/, ''), y });
+  const change = (p: Partial<typeof part>) => {
+    const n = { ...part, ...p };
+    setPart(n);
+    onChange(n.m || n.d || n.y ? `${n.y}-${n.m.padStart(2, '0')}-${n.d.padStart(2, '0')}` : '');
+  };
+  const box = (key: 'm' | 'd' | 'y', name: string, max: number, flex: number) => (
+    <View style={{ flex, gap: 4 }}>
+      <P muted>{name}</P>
+      <TextInput accessibilityLabel={`${label}, ${name.toLowerCase()}`} value={part[key]} onChangeText={(t) => change({ [key]: t.replace(/\D/g, '') })} inputMode="numeric" maxLength={max} style={s.input} />
+    </View>
+  );
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={s.label}>{label}</Text>
+      <View style={{ flexDirection: 'row', gap: 8 }}>{box('m', 'Month', 2, 1)}{box('d', 'Day', 2, 1)}{box('y', 'Year', 4, 1.4)}</View>
+      {value !== '' && !isDate(value) ? <P>Enter the month, day and year, for example 5, 21, 1948.</P> : hint && <P muted>{hint}</P>}
+    </View>
+  );
+}
+export const isDate = (v: string) => /^[12]\d{3}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
+
 export function PasswordField(props: Omit<ComponentProps<typeof Field>, 'secureTextEntry'>) {
   const [show, setShow] = useState(false);
   return (
@@ -107,6 +132,17 @@ export function Row({ icon, title, detail, onPress, right, tint }: { icon?: Icon
     </Pressable>
   );
 }
+/** Two or four large shortcuts next to each other. */
+export const Tiles = ({ items }: { items: { icon: IconName; label: string; onPress: () => void }[] }) => (
+  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+    {items.map((t) => (
+      <Pressable key={t.label} accessibilityRole="button" accessibilityLabel={t.label} onPress={t.onPress} style={({ pressed }) => [s.card, { flexGrow: 1, flexBasis: '45%', alignItems: 'center', minHeight: 104, justifyContent: 'center', gap: 8 }, pressed && { backgroundColor: k.blueSoft }]}>
+        <Icon name={t.icon} size={32} /><Text style={[s.chipText, { fontSize: 18 }]}>{t.label}</Text>
+      </Pressable>
+    ))}
+  </View>
+);
+
 /** SOS sits in the same corner on every screen. */
 export const SosButton = () => (
   <Pressable accessibilityRole="button" accessibilityLabel="S O S. Get help now" onPress={() => router.push('/sos')}
@@ -197,12 +233,12 @@ export const s = StyleSheet.create({
   h1: { fontSize: 30, lineHeight: 37, fontWeight: '700', color: k.text },
   h2: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: k.text },
   p: { fontSize: 18, lineHeight: 26, color: k.text },
-  label: { fontSize: 18, fontWeight: '600', color: k.text },
+  label: { fontSize: 18, lineHeight: 24, fontWeight: '600', color: k.text },
   rowTitle: { fontSize: 20, lineHeight: 27, fontWeight: '600', color: k.text },
   card: { backgroundColor: k.white, borderRadius: 16, borderWidth: 1, borderColor: k.border, padding: 18, gap: 12 },
   button: { minHeight: 60, borderRadius: 14, borderWidth: 2, paddingHorizontal: 18, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   buttonText: { fontSize: 20, fontWeight: '700', textAlign: 'center', flexShrink: 1 },
-  input: { minHeight: 58, borderWidth: 2, borderColor: k.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 20, color: k.text, backgroundColor: k.white, outlineColor: k.blue },
+  input: { minHeight: 58, minWidth: 0, borderWidth: 2, borderColor: k.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 20, color: k.text, backgroundColor: k.white, outlineColor: k.blue },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 56, paddingVertical: 4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { minHeight: 50, paddingHorizontal: 16, justifyContent: 'center', borderRadius: 12, borderWidth: 2, borderColor: k.border, backgroundColor: k.white },
