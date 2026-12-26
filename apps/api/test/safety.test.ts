@@ -329,7 +329,7 @@ describe('devices, readings and circle', () => {
     expect((await rose.call('POST', `/devices/${d.id}/events`, e)).json.accepted).toBe(false);
     expect((await rose.call('GET', '/measurements')).json).toMatchObject([{ values: { systolic: 121, diastolic: 79 }, unit: 'mmHg', source: 'Arm cuff' }]);
     expect((await rose.call('POST', `/devices/${d.id}/events`, { ...e, eventId: ev(), reading: { ...e.reading, unit: '' } })).status).toBe(400);
-    expect((await rose.call('POST', '/devices', { modelId: 'oura', name: 'Ring' })).status).toBe(400);
+    expect((await rose.call('POST', '/devices', { modelId: 'unknown', name: 'Ring' })).status).toBe(404);
   });
   it('a fall event starts an SOS labelled as a fall', async () => {
     const rose = await person();

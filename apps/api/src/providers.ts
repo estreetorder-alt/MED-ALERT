@@ -12,7 +12,7 @@ export interface Sender { value: string; label: string; usable: boolean; note: s
 export interface Checked { senders: Sender[]; note: string }
 type Fields = Record<string, string>;
 interface Provider {
-  name: string; channel: 'sms' | 'email' | 'push'; help: string;
+  name: string; channel: 'sms' | 'email' | 'push' | 'devices'; help: string;
   fields: { key: string; label: string; secret: boolean; pattern: RegExp; long?: boolean }[];
   /** What staff see to tell accounts apart. Without this it is the end of the key. */
   hint?(f: Fields): string;
@@ -28,6 +28,22 @@ async function ask(url: string, authorization: string): Promise<any> {
   return r.json();
 }
 export const basic = (user: string, password: string) => `Basic ${btoa(`${user}:${password}`)}`;
+
+/** Asks for tokens with a code that cannot be right. A wrong id or secret is refused before the code is looked at. */
+async function checkClient(url: string, f: Fields): Promise<Checked> {
+  const r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(10_000), headers: { 'user-agent': 'health-sync/1.0' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code: 'check', redirect_uri: 'https://example.com', client_id: f.clientId!, client_secret: f.clientSecret! }) })
+    .catch(() => fail(400, 'provider_down', 'The service did not answer. Please try again.'));
+  const { error } = await r.json<any>().catch(() => ({}));
+  if (r.status === 401 || error === 'invalid_client') fail(400, 'bad_key', 'The service did not accept this ID and secret. Check that you copied all of both.');
+  return oneSender(f);
+}
+/** Nothing to choose from: the client id stands for the whole connection. */
+const oneSender = (f: Fields): Checked => ({ note: '', senders: [{ value: f.clientId!, label: f.clientId!, usable: true, note: '' }] });
+const CLIENT = [
+  { key: 'clientId', label: 'Client ID', secret: false, pattern: /^[\w.-]{8,200}$/ },
+  { key: 'clientSecret', label: 'Client secret', secret: true, pattern: /^[\w.~-]{8,200}$/ },
+];
 
 export const PROVIDERS: Record<string, Provider> = {
   twilio: {
@@ -97,12 +113,29 @@ export const PROVIDERS: Record<string, Provider> = {
     },
     settings: (f) => ({ FIREBASE_ACCOUNT: f.account }),
   },
+  oura: {
+    name: 'Oura', channel: 'devices', fields: CLIENT, help: 'At developer.ouraring.com, create an application with the scopes heartrate and spo2. Up to 10 people can connect until Oura approves it.',
+    check: (f) => checkClient('https://api.ouraring.com/oauth/token', f),
+    settings: (f) => ({ OURA_CLIENT_ID: f.clientId, OURA_CLIENT_SECRET: f.clientSecret }),
+  },
+  google_health: {
+    name: 'Fitbit and Pixel Watch', channel: 'devices', fields: CLIENT, help: 'In the Google Cloud console, turn on the Google Health API and create an OAuth client of the type Web application. Up to 100 people can connect until Google verifies the app, which needs a yearly security assessment that costs 500 to 4,500 US dollars.',
+    check: (f) => checkClient('https://oauth2.googleapis.com/token', f),
+    settings: (f) => ({ GOOGLE_HEALTH_CLIENT_ID: f.clientId, GOOGLE_HEALTH_CLIENT_SECRET: f.clientSecret }),
+  },
+  withings: {
+    name: 'Withings', channel: 'devices', fields: CLIENT, help: 'At developer.withings.com, create an application for the Public API. The keys cannot be checked here, so connect your own Withings account in the app to try them.',
+    check: async (f) => oneSender(f),
+    settings: (f) => ({ WITHINGS_CLIENT_ID: f.clientId, WITHINGS_CLIENT_SECRET: f.clientSecret }),
+  },
 };
 /** Clears a channel, so keys from two providers are never mixed. */
 export const NONE = {
   sms: { TWILIO_ACCOUNT_SID: undefined, TWILIO_AUTH_TOKEN: undefined, TWILIO_FROM: undefined, TELNYX_API_KEY: undefined, TELNYX_FROM: undefined },
   email: { RESEND_API_KEY: undefined, EMAIL_FROM: undefined, GMAIL_ADDRESS: undefined, GMAIL_APP_PASSWORD: undefined },
   push: { FIREBASE_ACCOUNT: undefined },
+  // Makers do not replace each other, so there is nothing to clear.
+  devices: {},
 };
 
 export const readKeys = (env: Env, row: { data_enc: string }) => open<Fields>(env, 'providers', row.data_enc);

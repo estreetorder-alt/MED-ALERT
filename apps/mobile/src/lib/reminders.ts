@@ -7,6 +7,7 @@ import { router } from 'expo-router';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import { answer, api, getToken } from './api';
+import { syncHealthConnect } from './health-connect';
 import { battery, matchLive } from './live';
 import { browserPushToken, needsHomeScreen, pushSupported } from './browser';
 
@@ -89,6 +90,7 @@ if (native) {
     try {
       await syncPhone();
       await ringNewAlerts();
+      await syncHealthConnect().catch(() => {});
       return BackgroundTask.BackgroundTaskResult.Success;
     } catch {
       return BackgroundTask.BackgroundTaskResult.Failed;

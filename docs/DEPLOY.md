@@ -30,6 +30,16 @@ Connect providers in the staff dashboard, under **Providers**. The numbers or ad
 | Resend | a domain you own | free tier, then paid |
 | Twilio, Telnyx | an account and a number that can send texts | paid per number and per text. US numbers must also be registered before carriers deliver their texts |
 
+Makers of devices are connected on the same page, under **Device makers**. Without them the app offers the other ways to connect.
+
+| Maker | Where to register | Cost and limits |
+|---|---|---|
+| Oura | [developer.ouraring.com](https://developer.ouraring.com), scopes `heartrate` and `spo2` | free; 10 people until Oura approves the app. The person needs an Oura membership |
+| Fitbit and Pixel Watch | [Google Cloud console](https://console.cloud.google.com), Google Health API, OAuth client of type Web application | free up to 100 people; beyond that a yearly security assessment of about 500 to 4,500 US dollars |
+| Withings | [developer.withings.com](https://developer.withings.com), Public API | free; the ECG list needs a paid plan |
+
+Each card shows the return address to give to the maker.
+
 Once email is connected, new accounts must confirm their address with a code.
 
 Keys are encrypted in the database with `DATA_KEY`. Only administrators can change them, and the password is asked again each time.

@@ -1,42 +1,40 @@
-import { validateReading, type DeviceModel, type HealthDevice, type Measurement, type Reading } from '@medalert/shared';
+import { validateReading, type DeviceModel, type HealthDevice } from '@medalert/shared';
+import { z } from 'zod';
 import { body, requireUser, router } from '../app';
-import { open, seal } from '../crypto';
-import { logEvent, startSos } from '../engine';
-import { all, bit, fail, first, MIN, q, uid, type Env } from '../env';
-import { deliver } from '../notify';
+import { CLOUDS, cloudReady, isCloud, signInUrl, syncCloud } from '../cloud';
+import { randomToken, sha256 } from '../crypto';
+import { logEvent } from '../engine';
+import { all, fail, first, MIN, q, uid } from '../env';
+import { measurementDto, storeReading } from '../readings';
 import * as S from '../schemas';
+import { deviceSos } from './link';
 
-export const modelDto = (m: any): DeviceModel => ({ ...m, capabilities: JSON.parse(m.capabilities) });
-const DEVICE_SELECT = 'SELECT d.*, m.category, m.compatibility, m.capabilities FROM health_devices d JOIN device_models m ON m.id = d.model_id';
+export const modelDto = (m: any): DeviceModel => ({ ...m, capabilities: JSON.parse(m.capabilities), routes: JSON.parse(m.routes) });
+const DEVICE_SELECT = `SELECT d.*, m.category, m.compatibility, m.capabilities, m.routes, a.kind AS cloud FROM health_devices d
+  JOIN device_models m ON m.id = d.model_id LEFT JOIN cloud_accounts a ON a.device_id = d.id`;
 const deviceDto = (d: any): HealthDevice => ({
   id: d.id, modelId: d.model_id, name: d.name, category: d.category, compatibility: d.compatibility,
   connected: d.connected === null ? null : !!d.connected, battery: d.battery, lastSyncAt: d.last_sync_at, lastError: d.last_error, capabilities: JSON.parse(d.capabilities),
+  routes: JSON.parse(d.routes), hardwareId: d.hardware_id, linked: d.link_hash !== null, cloud: d.cloud,
 });
-export const measurementDto = async (env: Env, m: any): Promise<Measurement> => ({
-  id: m.id, type: m.type, ...(await open<Pick<Reading, 'values' | 'unit'>>(env, m.user_id, m.reading_enc)),
-  measuredAt: m.measured_at, receivedAt: m.received_at, source: m.source,
-});
-
-/** Stores a reading exactly as received. The event id makes a repeated sync a no-op. */
-async function storeReading(env: Env, userId: string, eventId: string, r: Reading, source: string, deviceId: string | null, now: number) {
-  const problem = validateReading(r);
-  if (problem) fail(400, 'invalid_reading', problem);
-  const measuredAt = r.measuredAt !== null && r.measuredAt <= now + 10 * MIN ? r.measuredAt : null;
-  const id = uid();
-  const isNew = { sql: 'NOT EXISTS (SELECT 1 FROM events WHERE user_id = ? AND id = ?)', params: [userId, eventId] };
-  const [inserted] = await env.DB.batch([
-    q(env, `INSERT INTO measurements (id, user_id, device_id, source, type, reading_enc, measured_at, device_reported_time, received_at) SELECT ?,?,?,?,?,?,?,?,? WHERE ${isNew.sql}`,
-      id, userId, deviceId, source, r.type, await seal(env, userId, { values: r.values, unit: r.unit }), measuredAt ?? now, bit(measuredAt !== null), now, ...isNew.params),
-    logEvent(env, { userId, id: eventId, type: 'HEALTH_MEASUREMENT_RECEIVED', source: deviceId ? `device:${deviceId}` : 'manual', refId: id, occurredAt: measuredAt ?? now, now }),
-    ...(deviceId ? [q(env, 'UPDATE health_devices SET last_sync_at = ?, connected = 1, last_error = NULL WHERE id = ?', now, deviceId)] : []),
-  ]);
-  return inserted!.meta.changes > 0;
-}
 
 export const devices = router()
   .get('/models', async (c) => c.json((await all(c.env, 'SELECT * FROM device_models ORDER BY category, manufacturer')).map(modelDto)))
   .use(requireUser)
   .get('/', async (c) => c.json((await all(c.env, `${DEVICE_SELECT} WHERE d.user_id = ? ORDER BY d.created_at`, c.get('user').id)).map(deviceDto)))
+  /** Makers' accounts the person can sign in to. */
+  .get('/cloud', (c) => c.json(Object.entries(CLOUDS).map(([kind, x]) => ({ kind, name: x.name, available: isCloud(kind) && cloudReady(c.env, kind) }))))
+  .post('/cloud/:kind', async (c) => {
+    const kind = c.req.param('kind');
+    if (!isCloud(kind)) fail(404, 'not_found', 'Unknown service.');
+    if (!cloudReady(c.env, kind)) fail(400, 'not_ready', `${CLOUDS[kind].name} is not available yet. MED ALERT staff have to connect it first.`);
+    const { modelId } = await body(c, z.object({ modelId: z.string().max(60).optional() }));
+    const model = modelId ? await first(c.env, 'SELECT id, routes FROM device_models WHERE id = ?', modelId) : null;
+    const state = randomToken();
+    await q(c.env, 'INSERT INTO cloud_signins (state_hash, user_id, model_id, kind, expires_at) VALUES (?,?,?,?,?)',
+      await sha256(state), c.get('user').id, model && JSON.parse(model.routes).includes(kind) ? model.id : CLOUDS[kind].modelId, kind, Date.now() + 15 * MIN).run();
+    return c.json({ url: signInUrl(c.env, kind, state) });
+  })
   .post('/', async (c) => {
     const d = await body(c, S.newDevice);
     const model = await first(c.env, 'SELECT compatibility FROM device_models WHERE id = ?', d.modelId);
@@ -52,6 +50,33 @@ export const devices = router()
     await q(c.env, 'DELETE FROM health_devices WHERE id = ? AND user_id = ?', c.req.param('id'), c.get('user').id).run();
     return c.json({ ok: true });
   })
+  /** Makes the device's private address. An earlier one stops working. */
+  .post('/:id/link', async (c) => {
+    const token = randomToken(24);
+    const r = await q(c.env, 'UPDATE health_devices SET link_hash = ? WHERE id = ? AND user_id = ?', await sha256(token), c.req.param('id'), c.get('user').id).run();
+    if (!r.meta.changes) fail(404, 'not_found', 'That device is not on your account.');
+    return c.json({ url: `${c.env.PUBLIC_API_URL}/d/${token}` });
+  })
+  /** Several readings at once, from Health Connect. One that cannot be right does not stop the others. */
+  .post('/:id/readings', async (c) => {
+    const { readings } = await body(c, S.readings);
+    const d = await first(c.env, 'SELECT id, name FROM health_devices WHERE id = ? AND user_id = ?', c.req.param('id'), c.get('user').id);
+    if (!d) fail(404, 'not_found', 'That device is not on your account.');
+    let stored = 0;
+    for (const r of readings) {
+      if (validateReading(r.reading)) continue;
+      if (await storeReading(c.env, c.get('user').id, r.eventId, r.reading, d.name, d.id, Date.now())) stored++;
+    }
+    return c.json({ stored });
+  })
+  .post('/:id/sync', async (c) => {
+    const d = await first(c.env, 'SELECT id, last_sync_at FROM health_devices WHERE id = ? AND user_id = ?', c.req.param('id'), c.get('user').id);
+    if (!d) fail(404, 'not_found', 'That device is not on your account.');
+    const now = Date.now();
+    // Makers block apps that ask too often.
+    const stored = now - (d.last_sync_at ?? 0) < 2 * MIN ? 0 : await syncCloud(c.env, d.id, now);
+    return c.json({ stored });
+  })
   .get('/:id/history', async (c) => c.json(await all(c.env,
     `SELECT id, type, occurred_at AS at, status, detail FROM events WHERE user_id = ? AND source = ? ORDER BY received_at DESC LIMIT 50`, c.get('user').id, `device:${c.req.param('id')}`)))
   .post('/:id/events', async (c) => {
@@ -63,8 +88,7 @@ export const devices = router()
     const occurredAt = S.clampTime(e.occurredAt, now);
     const source = `device:${d.id}`;
     if (e.type === 'SOS_ACTIVATED' || e.type === 'FALL_DETECTED') {
-      const id = await startSos(c.env, user, { eventId: e.eventId, trigger: e.type === 'FALL_DETECTED' ? 'fall' : 'accessory', source, deviceId: d.id, occurredAt, location: e.location }, now);
-      await deliver(c.env, now, id);
+      const id = await deviceSos(c.env, user, d, { eventId: e.eventId, fall: e.type === 'FALL_DETECTED', occurredAt, location: e.location }, now);
       return c.json({ accepted: true, sosId: id });
     }
     if (e.type === 'HEALTH_MEASUREMENT_RECEIVED') {

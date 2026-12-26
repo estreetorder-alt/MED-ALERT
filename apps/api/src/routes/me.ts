@@ -7,7 +7,7 @@ import { nextOccurrence } from '@medalert/shared';
 import { channelsAvailable, deliver, queue } from '../notify';
 import * as S from '../schemas';
 import { doseDto, medicationDto, type MedicationDetails } from './medications';
-import { measurementDto } from './devices';
+import { measurementDto } from '../readings';
 import { limitAttempts } from './auth';
 import { readPhoto } from './photos';
 import { latestBattery, livePosition } from './sharing';
@@ -75,7 +75,7 @@ export const me = router()
       q(c.env, 'SELECT * FROM sos_events WHERE user_id = ? AND ended_at IS NULL', id),
       q(c.env, `SELECT phone, email, EXISTS (SELECT 1 FROM login_devices d WHERE d.user_id = linked_user_id AND d.push_token IS NOT NULL) AS app FROM contacts WHERE user_id = ? AND notify_sos = 1`, id),
       q(c.env, 'SELECT COUNT(*) AS total, SUM(connected = 1) AS connected FROM health_devices WHERE user_id = ?', id),
-      q(c.env, 'SELECT id, type, occurred_at AS at, detail FROM events WHERE user_id = ? ORDER BY received_at DESC LIMIT 6', id),
+      q(c.env, `SELECT id, type, occurred_at AS at, detail FROM events WHERE user_id = ? AND type <> 'HOME_ACTIVITY' AND NOT (type = 'HEALTH_MEASUREMENT_RECEIVED' AND source <> 'manual') ORDER BY received_at DESC LIMIT 6`, id),
       q(c.env, `SELECT a.id, a.kind, a.token, a.created_at, a.responding_at, u.name FROM alerts a JOIN contacts k ON k.id = a.contact_id JOIN users u ON u.id = a.user_id
                  LEFT JOIN sos_events s ON s.id = a.ref_id LEFT JOIN checkins ch ON ch.id = a.ref_id
                 WHERE k.linked_user_id = ? AND a.created_at > ? AND ((a.kind = 'sos' AND s.ended_at IS NULL) OR (a.kind <> 'sos' AND ch.status = 'missed')) ORDER BY a.created_at DESC`, id, now - DAY),
@@ -217,7 +217,7 @@ export const me = router()
       medications: await Promise.all(meds.map((m) => medicationDto(c.env, m))),
       doses: await Promise.all((await rows('doses')).map((d) => doseDto(c.env, d))),
       measurements: await Promise.all((await rows('measurements')).map((m) => measurementDto(c.env, m))),
-      healthDevices: await rows('health_devices'), events: await rows('events'), medicalAccess: await rows('medical_access_log'),
+      healthDevices: await rows('health_devices', 'id, model_id, name, hardware_id, connected, battery, last_sync_at, created_at'), events: await rows('events'), medicalAccess: await rows('medical_access_log'),
       signedInDevices: await rows('login_devices', 'name, platform, battery, battery_at, created_at, last_seen_at'),
       livePosition: await livePosition(c.env, id),
       photos: await Promise.all((await rows('photos', 'id, kind, ref_id, created_at')).map(async (p) => ({ ...p, jpeg: b64Large((await readPhoto(c.env, p.id, 'user_id = ?', id))!) }))),

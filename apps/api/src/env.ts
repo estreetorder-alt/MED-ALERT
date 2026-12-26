@@ -28,6 +28,13 @@ export interface Env {
   /** Private key (JWK) that signs reminders to the browser app. */
   VAPID_KEY?: string;
   EXPO_ACCESS_TOKEN?: string;
+  /** Apps registered with device makers, so people can connect their own account there. */
+  OURA_CLIENT_ID?: string;
+  OURA_CLIENT_SECRET?: string;
+  GOOGLE_HEALTH_CLIENT_ID?: string;
+  GOOGLE_HEALTH_CLIENT_SECRET?: string;
+  WITHINGS_CLIENT_ID?: string;
+  WITHINGS_CLIENT_SECRET?: string;
   /** Google service account (JSON) for messages to the Android app. */
   FIREBASE_ACCOUNT?: string;
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { body, requireUser, router, type Ctx } from '../app';
 import { randomCode, seal } from '../crypto';
+import { returnAddress } from '../cloud';
 import { all, bit, DAY, fail, first, isDev, MIN, q, setClause, uid, type Env } from '../env';
 import { channelsAvailable, sendEmail, sendSms } from '../notify';
 import { forgetProviders, NONE, PROVIDERS, readKeys } from '../providers';
@@ -105,6 +106,7 @@ export const admin = router()
     return c.json(Object.entries(PROVIDERS).map(([kind, p]) => {
       const row = rows.find((r) => r.kind === kind);
       return { kind, name: p.name, channel: p.channel, help: p.help, fields: p.fields.map(({ key, label, secret, long }) => ({ key, label, secret, long: !!long })),
+        returnAddress: p.channel === 'devices' ? returnAddress(c.env, kind) : null,
         connected: row ? { hint: row.hint, sender: row.sender, active: !!row.active, note: row.note, updatedAt: row.updated_at } : null };
     }));
   })
@@ -124,7 +126,7 @@ export const admin = router()
     // With one choice there is nothing to pick.
     const sender = usable.length === 1 ? usable[0]!.value : null;
     await c.env.DB.batch([
-      ...(sender ? [q(c.env, 'UPDATE providers SET active = 0 WHERE channel = ?', p.channel)] : []),
+      ...(sender && p.channel !== 'devices' ? [q(c.env, 'UPDATE providers SET active = 0 WHERE channel = ?', p.channel)] : []),
       q(c.env, `INSERT INTO providers (kind, channel, data_enc, hint, sender, active, note, updated_at) VALUES (?,?,?,?,?,?,?,?)
                 ON CONFLICT (kind) DO UPDATE SET data_enc = excluded.data_enc, hint = excluded.hint, sender = excluded.sender, active = excluded.active, note = excluded.note, updated_at = excluded.updated_at`,
         kind, p.channel, await seal(c.env, 'providers', fields), p.hint?.(fields) ?? fields[p.fields.at(-1)!.key]!.slice(-4), sender, bit(!!sender), found.note, Date.now()),
@@ -142,6 +144,7 @@ export const admin = router()
     adminOnly(c);
     const { sender } = await body(c, z.object({ sender: z.string().max(300) }));
     const { kind, p, row } = await connected(c);
+    if (p.channel === 'devices') fail(400, 'invalid', 'There is nothing to choose for this service.');
     const found = await p.check(await readKeys(c.env, row));
     if (!found.senders.some((s) => s.value === sender && s.usable)) fail(400, 'invalid', 'That sender is not available on this account.');
     await c.env.DB.batch([
@@ -156,6 +159,7 @@ export const admin = router()
     adminOnly(c);
     const { p, row } = await connected(c);
     if (p.channel === 'push') fail(400, 'invalid', 'To test this, use Send a test alert on a contact in the app.');
+    if (p.channel === 'devices') fail(400, 'invalid', 'To test this, connect your own account in the app, under Device Hub.');
     if (!row.sender) fail(400, 'no_sender', 'Choose a number or address first.');
     const { to } = await body(c, z.object({ to: p.channel === 'sms' ? S.phone : S.email }));
     const env: Env = { ...c.env, ...NONE[p.channel], ...p.settings(await readKeys(c.env, row), row.sender) };

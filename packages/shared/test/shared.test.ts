@@ -53,6 +53,9 @@ describe('Bluetooth decoders', () => {
     expect(decodeGatt('oxygen_saturation', b(0, 97, 0, 70, 0))).toMatchObject({ values: { value: 97 }, unit: '%' });
     expect(decodeGatt('heart_rate', b(0, 72))).toMatchObject({ values: { value: 72 } });
   });
+  it('reads a streaming oximeter without mistaking its flags for a time', () => {
+    expect(decodeGatt('oxygen_saturation', b(1, 97, 0, 70, 0, 97, 0, 70, 0), true)).toMatchObject({ values: { value: 97 }, measuredAt: null });
+  });
   it('never invents a value', () => {
     expect(sfloat(0x07ff)).toBeNull();
     expect(decodeGatt('blood_pressure', b(0, 0xff, 0x07, 0xff, 0x07, 0, 0))).toBeNull();
@@ -66,5 +69,11 @@ describe('validateReading', () => {
     expect(validateReading({ type: 'weight', values: { value: 70 }, unit: '' })).toMatch(/Unit/);
     expect(validateReading({ type: 'blood_pressure', values: { systolic: 120 }, unit: 'mmHg' })).toMatch(/diastolic/);
     expect(validateReading({ type: 'heart_rate', values: { value: 72 }, unit: 'bpm' })).toBeNull();
+    expect(validateReading({ type: 'constructor' as never, values: {}, unit: 'bpm' })).toMatch(/Unknown/);
+  });
+  it('an ECG needs the result the device gave, and the heart rate is optional', () => {
+    expect(validateReading({ type: 'ecg', values: { value: 70 }, unit: 'bpm' })).toMatch(/result/);
+    expect(validateReading({ type: 'ecg', values: {}, unit: 'bpm', note: 'Inconclusive' })).toBeNull();
+    expect(formatReading({ type: 'ecg', values: { value: 70 }, unit: 'bpm', note: 'Inconclusive' })).toBe('Inconclusive, 70 bpm');
   });
 });

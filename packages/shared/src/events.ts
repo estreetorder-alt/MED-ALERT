@@ -4,7 +4,7 @@ export const EVENT_TYPES = [
   'MEDICATION_CONFIRMED', 'MEDICATION_SKIPPED', 'MEDICATION_SNOOZED', 'MEDICATION_MISSED',
   'SOS_ACTIVATED', 'SOS_CANCELLED', 'SOS_RESOLVED', 'FALL_DETECTED',
   'DEVICE_CONNECTED', 'DEVICE_DISCONNECTED', 'DEVICE_BATTERY_LOW',
-  'HEALTH_MEASUREMENT_RECEIVED', 'DEVICE_SYNC_FAILED',
+  'HEALTH_MEASUREMENT_RECEIVED', 'DEVICE_SYNC_FAILED', 'HOME_ACTIVITY',
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
@@ -13,6 +13,17 @@ export const DEVICE_EVENT_TYPES = [
   'SOS_ACTIVATED', 'FALL_DETECTED', 'DEVICE_CONNECTED', 'DEVICE_DISCONNECTED',
   'DEVICE_BATTERY_LOW', 'HEALTH_MEASUREMENT_RECEIVED', 'DEVICE_SYNC_FAILED',
 ] as const satisfies readonly EventType[];
+
+/** What a device behind a private link or a home sensor can report, in the words shown to the person. */
+export const HOME_ACTIVITY = {
+  motion: 'Movement', door_open: 'Door opened', door_closed: 'Door closed', bed_in: 'In bed', bed_out: 'Out of bed',
+} as const;
+export type HomeActivity = keyof typeof HOME_ACTIVITY;
+
+export const DEVICE_ROUTES = ['bluetooth', 'button', 'sensor', 'health_connect', 'oura', 'google_health', 'withings', 'link', 'mirror'] as const;
+export type DeviceRoute = (typeof DEVICE_ROUTES)[number];
+export const CLOUD_ROUTES = ['oura', 'google_health', 'withings'] as const satisfies readonly DeviceRoute[];
+export type CloudRoute = (typeof CLOUD_ROUTES)[number];
 
 export const DEVICE_CATEGORIES = [
   'smartwatch', 'medical_alert', 'medical_monitor', 'smart_ring',

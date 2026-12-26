@@ -81,10 +81,12 @@ export const PAGES: Record<string, PageDef> = {
       <div className="note warn"><strong>{APP_NAME} does not call {EMERGENCY_NUMBER} for you.</strong> A Call {EMERGENCY_NUMBER} button is always on the SOS screen. If you are in danger, use it first.</div></Split><Start /></>,
   },
   devices: {
-    title: 'Connected devices', lead: 'The app works fully without any device. Here is where each kind stands.', description: 'Smartwatches, health monitors, rings, trackers and emergency buttons.',
-    body: <><Body><h2 style={{ marginTop: 0 }}>Smartwatches</h2><p>Reminders on your phone can also appear on an Apple Watch or Wear OS watch, with the same buttons. We have not yet tested this on real watches, so we call it experimental.</p>
-      <h2>Blood pressure, glucose, oxygen, temperature and weight</h2><p>Many monitors share readings using a common Bluetooth standard. We have built and tested how those readings are decoded. Connecting to real monitors comes next. Until then you can enter readings by hand.</p>
-      <h2>Rings, trackers, pendants and home sensors</h2><p>These need permission from each manufacturer, or a specific model to be chosen and tested. They are planned.</p>
+    title: 'Connected devices', lead: 'The app works fully without any device. Here is how each kind connects.', description: 'Smartwatches, health monitors, rings, trackers and emergency buttons.',
+    body: <><Body><h2 style={{ marginTop: 0 }}>Smartwatches</h2><p>Reminders on your phone can also appear on an Apple Watch or Wear OS watch, with the same buttons. On an Apple Watch you can also add an SOS button with the Shortcuts app. Heart rate and other readings from Fitbit, Pixel Watch, Garmin and Samsung watches can arrive through Health Connect on Android. Automatic fall detection from a watch is not available yet.</p>
+      <h2>Blood pressure, glucose, oxygen, temperature and weight</h2><p>Many monitors share readings using a common Bluetooth standard. The Android app, and Chrome or Edge on a computer, can connect to those monitors and show readings as they are taken. Monitors that work only with their maker's own app cannot connect this way, though many share with Health Connect. You can always enter readings by hand.</p>
+      <h2>Emergency buttons and home sensors</h2><p>The Android app listens for Bluetooth buttons and door and motion sensors that use the open BTHome format, also while it is closed. A press sends an SOS. The phone must be on, online and nearby. Home hubs can connect with a private link.</p>
+      <h2>Rings and pendants</h2><p>Oura and Galaxy Ring readings can arrive through Health Connect. GPS pendants that work with the free Traccar server can send SOS, falls and position. Pendants locked to one monitoring company cannot connect unless that company agrees.</p>
+      <h2>Still being tested</h2><p>These connections are built, but we have not yet tried them with real devices. We call them experimental until we have. Do not rely on one as your only way to call for help.</p>
       <h2>A device is never proof that you are safe</h2><p>A connected watch or a normal heart rate does not answer your check-in. Only you can.</p><p><Link href="/compatibility/">See the full compatibility list</Link></p></Body><Start /></>,
   },
   compatibility: {

@@ -1,49 +1,40 @@
-import { CATEGORY_LABELS, COMPAT_LABELS, DEVICE_CATEGORIES, type DeviceModel, type HealthDevice } from '@medalert/shared';
-import { useState } from 'react';
-import { Platform } from 'react-native';
-import { api } from '../lib/api';
-import { sendTestNotification } from '../lib/reminders';
+import { CATEGORY_LABELS, DEVICE_CATEGORIES, type DeviceModel, type HealthDevice } from '@medalert/shared';
+import { useEffect, useState } from 'react';
+import { deviceWatch } from '../../modules/device-watch';
+import { openDevice, shortName } from '../lib/device-parts';
 import { useLoad } from '../lib/session';
-import { Button, Card, confirm, H2, Icon, Loading, P, Problem, Row, Screen, useAction, when } from '../lib/ui';
+import { Card, H2, Icon, Loading, P, Row, Screen, when } from '../lib/ui';
 
 export default function Devices() {
-  const { data: mine, error, reload } = useLoad<HealthDevice[]>('/devices');
+  const { data: mine, error, offline } = useLoad<HealthDevice[]>('/devices', 20_000);
   const { data: models } = useLoad<DeviceModel[]>('/devices/models');
-  const { busy, error: failed, run } = useAction();
   const [open, setOpen] = useState<string | null>(null);
-  const [tested, setTested] = useState(false);
+  // Removed on another phone: stop listening for it here too.
+  useEffect(() => {
+    if (mine && !offline && !error) deviceWatch?.list().filter((id) => !mine.some((d) => d.id === id)).forEach((id) => deviceWatch!.remove(id));
+  }, [mine, offline, error]);
   if (!mine || !models) return <Screen><Loading error={error} /></Screen>;
-  const add = (m: DeviceModel) => run(async () => { await api('POST', '/devices', { modelId: m.id, name: m.manufacturer === 'Various' ? m.model.split(' with ')[0]! : m.model }); await reload(); });
   return (
     <Screen>
-      <Problem text={failed} />
       <Card>
         <H2>Your devices</H2>
         {!mine.length && <P>No devices added yet. The app works fully without one.</P>}
         {mine.map((d) => (
-          <Card key={d.id}>
-            <Row icon="hardware-chip-outline" title={d.name} detail={[
-              COMPAT_LABELS[d.compatibility], d.connected === null ? 'Not connected yet' : d.connected ? 'Connected' : 'Disconnected',
-              d.battery !== null && `Battery ${d.battery}%`, d.lastSyncAt && `Last sync ${when(d.lastSyncAt)}`, d.lastError && `Problem: ${d.lastError}`].filter(Boolean).join('. ')} />
-            <Button kind="secondary" label={`Remove ${d.name}`} onPress={() => confirm('Remove this device?', 'Readings you already have are kept.', 'Remove', () => run(async () => { await api('DELETE', `/devices/${d.id}`); await reload(); }))} />
-          </Card>
+          <Row key={d.id} icon="hardware-chip-outline" title={d.name} onPress={() => openDevice({ id: d.id })} detail={d.lastError ?? [
+            d.connected === null ? 'Nothing received yet' : d.connected ? 'Connected' : 'Not connected right now',
+            d.battery !== null && `Battery ${d.battery}%`, d.lastSyncAt && `Last heard ${when(d.lastSyncAt)}`].filter(Boolean).join('. ')} />
         ))}
-        {Platform.OS !== 'web' && <Button kind="secondary" icon="notifications" label={tested ? 'Sent. Lock your phone now' : 'Test a reminder on my watch'} onPress={() => run(async () => { await sendTestNotification(); setTested(true); })} />}
       </Card>
-      <H2>What works with MED ALERT</H2>
+      <H2>Add a device</H2>
       {DEVICE_CATEGORIES.map((c) => (
         <Card key={c}>
           <Row title={CATEGORY_LABELS[c]} right={<Icon name={open === c ? 'chevron-up' : 'chevron-down'} size={22} />} onPress={() => setOpen(open === c ? null : c)} />
-          {open === c && models.filter((m) => m.category === c).map((m) => (
-            <Card key={m.id} tone={m.compatibility === 'none' ? undefined : 'blue'}>
-              <P bold>{m.manufacturer === 'Various' ? m.model : `${m.manufacturer}: ${m.model}`}</P>
-              <P>{COMPAT_LABELS[m.compatibility]}. {m.testing}.</P>
-              <P muted>{m.limitations}</P>
-              {m.compatibility !== 'none' && !mine.some((d) => d.modelId === m.id) && <Button kind="secondary" label="Add" busy={busy} onPress={() => add(m)} />}
-            </Card>
+          {open === c && models.filter((m) => m.category === c && m.compatibility !== 'none').map((m) => (
+            <Row key={m.id} title={m.manufacturer === 'Various' ? shortName(m) : `${m.manufacturer}: ${m.model}`} detail={m.capabilities.join(', ')} onPress={() => openDevice({ modelId: m.id })} />
           ))}
         </Card>
       ))}
+      <P muted>These connections are new and still being tested with real devices. Keep the SOS button in the app within reach.</P>
     </Screen>
   );
 }

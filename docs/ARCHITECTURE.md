@@ -26,7 +26,7 @@
 
 ## Data
 
-`users`, `login_devices` (max 5), `sessions`, `otp_codes` · `contacts` (emergency contacts) · `checkin_schedules`, `checkins` · `sos_events`, `alerts` (one per contact), `notifications` · `medications`, `medication_times`, `doses` · `medical_profiles`, `medical_access_log` · `device_models` (compatibility registry), `health_devices`, `measurements`, `events` · `circle_settings`, `circle_links` · `support_requests`, `audit_log`.
+`users`, `login_devices` (max 5), `sessions`, `otp_codes` · `contacts` (emergency contacts) · `checkin_schedules`, `checkins` · `sos_events`, `alerts` (one per contact), `notifications` · `medications`, `medication_times`, `doses` · `medical_profiles`, `medical_access_log` · `device_models` (compatibility registry), `health_devices`, `cloud_accounts`, `cloud_signins`, `measurements`, `events` · `circle_settings`, `circle_links` · `support_requests`, `audit_log`.
 
 Medical profiles, medication details and readings are encrypted (AES-256-GCM, bound to the owner) before they reach the database. Login devices, health devices, contacts and My Circle are separate tables on purpose: none grants anything in another. `users.account_type` leaves room for caregivers and organizations.
 
@@ -36,10 +36,23 @@ Medical profiles, medication details and readings are encrypted (AES-256-GCM, bo
 
 SOS status is worked out from what has been confirmed: `created`, `sent`, `delivered` (only from a signed provider callback), `viewed`, `acknowledged`, `responding`, then `resolved` or `cancelled`.
 
+## How devices connect
+
+Each row in `device_models` lists its `routes`:
+
+- `bluetooth`: standard health profiles. The app holds the connection (`apps/mobile/src/lib/bluetooth.ts`, or `bluetooth.web.ts` with Web Bluetooth).
+- `button`, `sensor`: Android only. A foreground service in `apps/mobile/modules/device-watch` listens for BTHome broadcasts, or keeps a connection to a simple button, and posts to the device's link itself. It works without the JavaScript side, so also when the app is closed.
+- `link`: `POST /d/:token`. The token identifies one device, is stored as a hash, can only add events and is replaced by making a new one. Accepts our own JSON and Traccar's forwarded events. A GET never acts, so link previews cannot raise an SOS.
+- `health_connect`: the Android app reads new records on opening and in its background task.
+- `oura`, `google_health`, `withings`: OAuth accounts. Tokens are encrypted. A second cron entry syncs one account per run, to stay inside the Workers Free limits.
+- `mirror`: the phone's own notifications on a paired watch.
+
+Home sensors record activity. They never answer a check-in.
+
 ## Adding a device
 
-1. Add a row to `device_models` with an honest compatibility label.
-2. Write an adapter that turns the device's data into the shared event shape (`packages/shared/src/events.ts`).
+1. Add a row to `device_models` with an honest compatibility label and its routes.
+2. If no route fits, write an adapter that turns the device's data into the shared event shape (`packages/shared/src/events.ts`).
 3. Send it to `POST /v1/devices/:id/events`. Validation, duplicate protection, storage and SOS handling are already there.
 
 Devices cannot send a check-in confirmation. Standard Bluetooth health profiles are decoded in `packages/shared/src/gatt.ts`.
